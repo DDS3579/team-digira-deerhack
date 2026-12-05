@@ -26,6 +26,7 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
   });
 }
 
@@ -70,7 +71,7 @@ export function TemperatureChart({ readings }: { readings: readonly SensorReadin
               Temperature History (DHT11)
             </CardTitle>
             <CardDescription className="text-xs">
-              DHT11 scale capped at 50°C max: Low &lt;45°C (amber), Main 45–50°C (green). Gaps &gt;1 min are not interpolated.
+              DHT11 bench-demo bands (50°C max): Low &lt;25°C (amber), Main 25–27°C (green), Final 27–29°C (amber), Over &gt;29°C (red). Gaps &gt;1 min are not interpolated.
             </CardDescription>
           </div>
           <span className="text-xs text-slate-500">{readings.length} readings</span>
@@ -103,11 +104,15 @@ export function TemperatureChart({ readings }: { readings: readonly SensorReadin
                   }
                 />
 
-                {/* Low band (<45°C) and Main band (45–50°C within DHT11 50°C limit) */}
-                <ReferenceArea y1={0} y2={45} fill="#f59e0b" fillOpacity={0.05} />
-                <ReferenceArea y1={45} y2={50} fill="#10b981" fillOpacity={0.14} />
+                {/* DHT11 bench-demo bands: Low (<25°C), Main (25–27°C), Final (27–29°C), Over (>29°C) */}
+                <ReferenceArea y1={0} y2={25} fill="#f59e0b" fillOpacity={0.05} />
+                <ReferenceArea y1={25} y2={27} fill="#10b981" fillOpacity={0.14} />
+                <ReferenceArea y1={27} y2={29} fill="#f59e0b" fillOpacity={0.1} />
+                <ReferenceArea y1={29} y2={50} fill="#ef4444" fillOpacity={0.1} />
 
-                <ReferenceLine y={45} stroke="#10b981" strokeDasharray="4 4" />
+                <ReferenceLine y={25} stroke="#10b981" strokeDasharray="4 4" />
+                <ReferenceLine y={27} stroke="#f59e0b" strokeDasharray="4 4" />
+                <ReferenceLine y={29} stroke="#ef4444" strokeDasharray="4 4" />
                 <ReferenceLine y={50} stroke="#64748b" strokeDasharray="2 2" />
 
                 <Area

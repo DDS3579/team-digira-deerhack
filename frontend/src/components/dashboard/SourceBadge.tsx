@@ -32,6 +32,7 @@ const BAND_LABELS: Record<TemperatureBand | ProcessBand, string> = {
   low: "Low (<45°C)",
   main: "Main (45–55°C)",
   final: "Final (55–65°C)",
+  finish: "Finish (55–65°C)",
   over: "Over-Profile (>65°C)",
 };
 
@@ -39,6 +40,7 @@ const BAND_STYLES: Record<TemperatureBand | ProcessBand, string> = {
   low: "border-amber-300 bg-amber-50 text-amber-900",
   main: "border-emerald-300 bg-emerald-50 text-emerald-900",
   final: "border-amber-400 bg-amber-100 text-amber-950",
+  finish: "border-amber-400 bg-amber-100 text-amber-950",
   over: "border-red-400 bg-red-600 text-white",
 };
 

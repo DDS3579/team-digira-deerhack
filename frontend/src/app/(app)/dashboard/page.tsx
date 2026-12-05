@@ -20,6 +20,7 @@ import {
   SourceBadge,
 } from "@/components/dashboard/SourceBadge";
 import { TemperatureChart } from "@/components/dashboard/TemperatureChart";
+import { UsbSerialButton } from "@/components/dashboard/UsbSerialButton";
 import {
   acknowledgeRecommendation,
   appendBatchEvent,
@@ -139,7 +140,8 @@ export default function DashboardPage() {
       ? activeDetail.readings[activeDetail.readings.length - 1]
       : null;
 
-  const deviceState = deriveDeviceState(latestReading, Date.now());
+  const referenceTime = lastUpdated ?? latestReading?.ts ?? 0;
+  const deviceState = deriveDeviceState(latestReading, referenceTime);
 
   const handleRunCopilot = useCallback(async () => {
     if (!activeDetail) return;
@@ -153,12 +155,13 @@ export default function DashboardPage() {
     setCopilotMocked(res.mocked);
   }, [activeDetail, deviceState.ageSeconds, latestReading]);
 
-  async function handleCreateLiveBatch() {
+  async function handleCreateLiveBatch(): Promise<string> {
     const id = `B-LIVE-${new Date().toISOString().slice(11, 19).replaceAll(":", "")}`;
     await createBatch({ id, source: "live", startImmediately: true });
     setActiveBatchId(id);
     setBatchStatus("active");
     await loadLiveOrApiData();
+    return id;
   }
 
   async function handleRunSimulation() {
@@ -303,6 +306,14 @@ export default function DashboardPage() {
               <TabsTrigger value="sim">SIMULATION</TabsTrigger>
             </TabsList>
           </Tabs>
+
+          {mode === "live" && apiOnline && (
+            <UsbSerialButton
+              activeBatchId={activeDetail?.batch.id ?? activeBatchId}
+              onEnsureLiveBatch={handleCreateLiveBatch}
+              onReadingSent={() => void loadLiveOrApiData()}
+            />
+          )}
 
           {mode === "sim" && (
             <Button variant="outline" size="sm" onClick={handleRunSimulation}>
