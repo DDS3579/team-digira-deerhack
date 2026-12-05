@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: #f4f4f2;
+  color: #161616;
+}
+
+.step-track {
+  transform: translateX(calc(var(--m, 0) * -100%));
+}
+
+@media (min-width: 640px) {
+  .step-track {
+    transform: translateX(calc(var(--d, 0) * -50%));
+  }
+}
