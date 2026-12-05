@@ -42,7 +42,8 @@ export function AppNav() {
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              tooltip="Alaichi Kiln Monitor"
+              aria-label="Alaichi Kiln Monitor"
+              title="Alaichi Kiln Monitor"
               render={<Link href="/dashboard" />}
             >
               <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
@@ -72,7 +73,8 @@ export function AppNav() {
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
                       isActive={active}
-                      tooltip={item.label}
+                      aria-label={item.label}
+                      title={item.label}
                       render={<Link href={item.href} />}
                     >
                       <Icon className="size-4" />
