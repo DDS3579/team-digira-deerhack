@@ -21,8 +21,8 @@ export function Hero() {
           </h1>
         </div>
 
-        <p className="absolute inset-x-0 bottom-10 z-10 mx-auto max-w-[520px] px-4 text-center text-[clamp(1rem,1.15vw,1.25rem)] font-normal leading-snug text-white">
-          A kiln-side temperature monitor and batch record for cardamom drying. A working prototype.
+        <p className="absolute inset-x-0 bottom-10 z-10 mx-auto max-w-[560px] px-4 text-center text-[clamp(1rem,1.15vw,1.25rem)] font-normal leading-snug text-white">
+          Smart Curing Intelligence &amp; Batch Assurance for Nepalese large black cardamom. A working prototype.
         </p>
       </div>
     </section>

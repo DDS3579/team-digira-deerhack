@@ -27,7 +27,7 @@ const list = [
   },
   {
     t: "Review",
-    b: "The dashboard shows history and estimated moisture, and prints a batch card.",
+    b: "The dashboard tracks exposure, data gaps, and advisory checks, and prints a traceable batch passport.",
     img: "13-step-card.webp",
     alt: "Printed batch record on a clipboard beside dried cardamom",
   },

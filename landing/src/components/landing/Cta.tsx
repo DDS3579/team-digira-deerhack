@@ -44,8 +44,7 @@ export function Cta() {
           <div className="md:col-span-5">
             <p className="text-[22px] font-medium text-[#161616]">Alaichi</p>
             <p className="mt-3 max-w-[360px] text-[15px] leading-relaxed text-[#6f6f6a]">
-              A kiln-side temperature monitor and batch record for cardamom drying. A working
-              prototype.
+              Smart curing intelligence &amp; batch assurance prototype for Nepalese large black cardamom.
             </p>
           </div>
 

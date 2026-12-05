@@ -1,20 +1,20 @@
 const main = "w-full mx-auto px-4 sm:px-6 lg:px-12 2xl:px-16 max-w-[2000px]";
 
 const does = [
-  "Monitors kiln-side temperature and humidity.",
-  "Alerts locally with a buzzer and LEDs, even without Wi-Fi.",
-  "Records batch weights and calculates weight remaining.",
-  "Estimates moisture and labels it clearly as an estimate.",
-  "Prints a batch card with the batch conditions.",
+  "Logs kiln-side DS18B20 temperature and valid DHT22 air humidity at a cooler point.",
+  "Alerts locally with a buzzer and LEDs, even when Wi-Fi is unavailable.",
+  "Flags process deviations and missing evidence with a deterministic advisory copilot.",
+  "Records batch weights, handheld moisture-meter anchors, inspections, and lab references.",
+  "Generates a printable batch passport with provenance, gaps, and explicit assumptions.",
 ];
 
 const doesNot = [
-  "It is not a certified kiln controller or a quality certificate.",
-  "It does not measure moisture inside the pods.",
-  "It does not detect aflatoxin or other contaminants.",
-  "It does not control fire, airflow or any motor.",
-  "Temperature bands are proposed and need confirmation with local practitioners.",
-  "It has not yet been field-validated; the current demo is a bench prototype.",
+  "It is not a certified kiln controller, food-safety test, or export certificate.",
+  "It does not measure moisture inside cardamom pods; DHT22 RH is air humidity only.",
+  "It does not detect volatile oil, PAHs, aflatoxin, or pesticide residues.",
+  "It does not automatically control fire, fuel, airflow, dampers, or motors.",
+  "Demo temperature bands require local practitioner validation for each dryer.",
+  "It has not yet been field-validated; the current build is a bench prototype.",
 ];
 
 export function Limits() {

@@ -49,10 +49,11 @@ export function About() {
             </h2>
           </div>
 
-          <p className="max-w-[420px] text-[clamp(0.9rem,0.95vw,1.1rem)] leading-relaxed text-[#6f6f6a]">
-            Cardamom is dried over a fire in a kiln, and the temperature is usually judged by
-            eye and experience. Alaichi gives the operator a steady reading, a local alert, and
-            a written record of the batch.
+          <p className="max-w-[440px] text-[clamp(0.9rem,0.95vw,1.1rem)] leading-relaxed text-[#6f6f6a]">
+            Nepal is one of the world&apos;s leading origins for large black cardamom, yet curing
+            still varies from batch to batch. Heat, airflow, smoke, and dryer design all interact—a
+            single probe cannot measure the whole bed. Alaichi helps operators log local
+            conditions, spot deviations early, and build a traceable batch record.
           </p>
         </div>
 

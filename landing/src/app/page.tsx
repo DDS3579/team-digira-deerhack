@@ -6,6 +6,7 @@ import { Navbar } from "@/components/landing/Navbar";
 import { Platform } from "@/components/landing/Platform";
 import { Steps } from "@/components/landing/Steps";
 import { Uses } from "@/components/landing/Uses";
+import { Workflow } from "@/components/landing/Workflow";
 
 export default function Home() {
   return (
@@ -15,6 +16,7 @@ export default function Home() {
       <About />
       <Platform />
       <Steps />
+      <Workflow />
       <Uses />
       <Limits />
       <Cta />

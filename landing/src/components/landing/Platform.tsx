@@ -28,11 +28,12 @@ export function Platform() {
             <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <h3 className="text-[clamp(1.15rem,1.5vw,1.5rem)] font-medium text-[#161616]">
-                  Batch Dashboard
+                  Dashboard &amp; Process Copilot
                 </h3>
-                <p className="mt-2 max-w-[420px] text-[clamp(0.9rem,0.95vw,1.1rem)] leading-relaxed text-[#6f6f6a]">
-                  Live temperature, humidity, band status, alerts, weights and an estimated moisture
-                  range, all on one screen, with LIVE and SIMULATION always labelled.
+                <p className="mt-2 max-w-[440px] text-[clamp(0.9rem,0.95vw,1.1rem)] leading-relaxed text-[#6f6f6a]">
+                  Live DS18B20 temperature, valid DHT22 humidity, configured process profile bands,
+                  data-gap tracking, deterministic advisory checks, weights, and moisture-meter
+                  anchors—with LIVE, SIMULATION, MEASURED, and ESTIMATED always labelled.
                 </p>
               </div>
               <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-[20px] sm:w-[42%]">
