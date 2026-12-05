@@ -5,12 +5,15 @@ import type {
   ApiErrorResponse,
   Batch,
   BatchDetail,
+  BatchMetrics,
   BatchSummary,
   CreateBatchInput,
   HealthResponse,
+  SensorReading,
   WeightEntry,
   WeightEntryInput,
 } from "../contracts";
+import { computeBatchMetrics } from "../physics";
 
 export class ApiClientError extends Error {
   status: number;
@@ -71,32 +74,73 @@ export async function checkHealth(): Promise<HealthResponse> {
 }
 
 export async function fetchBatches(): Promise<BatchSummary[]> {
-  return requestJson<BatchSummary[]>("/api/batches");
+  const data = await requestJson<BatchSummary[] | { batches?: BatchSummary[] }>("/api/batches");
+  if (Array.isArray(data)) {
+    return data;
+  }
+  return Array.isArray(data?.batches) ? data.batches : [];
+}
+
+interface RawBackendBatchDetail {
+  id: string;
+  source: Batch["source"];
+  startedAt: number;
+  readings?: SensorReading[];
+  weights?: WeightEntry[];
+  anchor?: AnchorEntry | null;
+  metrics?: BatchMetrics | null;
 }
 
 export async function fetchBatchDetail(batchId: string): Promise<BatchDetail> {
-  return requestJson<BatchDetail>(`/api/batches/${encodeURIComponent(batchId)}`);
+  const data = await requestJson<
+    BatchDetail | { ok?: boolean; batch?: RawBackendBatchDetail }
+  >(`/api/batches/${encodeURIComponent(batchId)}`);
+
+  if ("readings" in data && "batch" in data && data.batch && !("readings" in data.batch)) {
+    return data as BatchDetail;
+  }
+
+  const raw = ("batch" in data && data.batch ? data.batch : data) as RawBackendBatchDetail;
+  const readings = Array.isArray(raw.readings) ? raw.readings : [];
+  const weights = Array.isArray(raw.weights) ? raw.weights : [];
+  const anchor = raw.anchor ?? null;
+  const metrics = raw.metrics ?? computeBatchMetrics(readings, weights, anchor);
+
+  return {
+    batch: {
+      id: raw.id,
+      source: raw.source,
+      startedAt: raw.startedAt,
+    },
+    readings,
+    weights,
+    anchor,
+    metrics,
+  };
 }
 
 export async function createBatch(input: CreateBatchInput): Promise<Batch> {
-  return requestJson<Batch>("/api/batches", {
+  const data = await requestJson<Batch | { batch?: Batch }>("/api/batches", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  return "batch" in data && data.batch ? data.batch : (data as Batch);
 }
 
 export async function submitWeight(input: WeightEntryInput): Promise<WeightEntry> {
-  return requestJson<WeightEntry>("/api/weights", {
+  const data = await requestJson<WeightEntry | { weight?: WeightEntry }>("/api/weights", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  return "weight" in data && data.weight ? data.weight : (data as WeightEntry);
 }
 
 export async function submitAnchor(input: AnchorEntryInput): Promise<AnchorEntry> {
-  return requestJson<AnchorEntry>("/api/anchor", {
+  const data = await requestJson<AnchorEntry | { anchor?: AnchorEntry }>("/api/anchor", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  return "anchor" in data && data.anchor ? data.anchor : (data as AnchorEntry);
 }
 
 export async function triggerSimulation(batchId?: string): Promise<BatchDetail> {

@@ -180,10 +180,12 @@ export default function BatchesPage() {
                     </TableCell>
                     <TableCell>{b.readingCount}</TableCell>
                     <TableCell>
-                      {b.latestReading ? `${b.latestReading.T.toFixed(1)}°C` : "—"}
+                      {typeof b.latestReading?.T === "number"
+                        ? `${b.latestReading.T.toFixed(1)}°C`
+                        : "—"}
                     </TableCell>
                     <TableCell>
-                      {b.weightRemainingPercent !== null
+                      {typeof b.weightRemainingPercent === "number"
                         ? `${b.weightRemainingPercent.toFixed(1)}%`
                         : "—"}
                     </TableCell>

@@ -23,10 +23,10 @@ export function SourceBadge({ source }: { source: DataSource }) {
 }
 
 const BAND_LABELS: Record<TemperatureBand, string> = {
-  low: "Low (<45°C)",
-  main: "Main (45–55°C)",
-  final: "Final (55–65°C)",
-  over: "Over-Temp (>65°C)",
+  low: "Low (<25°C)",
+  main: "Main (25–27°C)",
+  final: "Final (27–29°C)",
+  over: "Over-Temp (>29°C)",
 };
 
 const BAND_STYLES: Record<TemperatureBand, string> = {
