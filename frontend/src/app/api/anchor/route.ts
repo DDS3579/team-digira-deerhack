@@ -1,21 +1,15 @@
-import { NextResponse } from "next/server";
-import { handleRouteError, parseJsonBody } from "@/lib/server/http";
-import { setAnchor } from "@/lib/server/storage";
+import { recordAnchor } from "@/lib/server/measurement-service";
+import { handleRouteError, jsonOk, readJsonBody } from "@/lib/server/response";
 import { anchorPayloadSchema } from "@/lib/server/validators";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
-    const body = await parseJsonBody(request);
+    const body = await readJsonBody(request);
     const parsed = anchorPayloadSchema.parse(body);
-
-    const anchor = await setAnchor({
-      batchId: parsed.batchId,
-      grams: parsed.grams,
-      moisture: parsed.moisture,
-      ts: Date.now(),
-    });
-
-    return NextResponse.json({ ok: true, anchor }, { status: 201 });
+    const anchor = await recordAnchor(parsed);
+    return jsonOk({ anchor }, 201);
   } catch (error) {
     return handleRouteError(error);
   }

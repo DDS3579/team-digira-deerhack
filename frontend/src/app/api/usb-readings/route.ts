@@ -1,25 +1,29 @@
-import { NextResponse } from "next/server";
-import { handleRouteError, parseJsonBody } from "@/lib/server/http";
-import { appendLiveReading } from "@/lib/server/storage";
+import { handleRouteError, jsonError, jsonOk, readJsonBody } from "@/lib/server/response";
+import { ingestLiveReading } from "@/lib/server/reading-service";
 import { readingPayloadSchema } from "@/lib/server/validators";
 
+export const dynamic = "force-dynamic";
+
+/**
+ * USB Web Serial bridge used by the dashboard. It shares the exact validation and
+ * storage path as /api/readings; the only difference is transport (browser serial
+ * instead of the device's Wi-Fi POST). It is a local bench convenience and does
+ * not perform device-key authentication — see the backend handoff notes.
+ */
 export async function POST(request: Request) {
   try {
-    const body = await parseJsonBody(request);
+    const body = await readJsonBody(request);
     const parsed = readingPayloadSchema.parse(body);
 
-    const reading = await appendLiveReading({
-      batchId: parsed.batchId,
-      deviceId: parsed.deviceId,
-      seq: parsed.seq,
-      T: parsed.T,
-      RH: parsed.RH,
-      dhtT: parsed.dhtT,
-      ts: Date.now(),
-      source: "live",
-    });
+    const result = await ingestLiveReading(parsed);
+    if ("duplicate" in result) {
+      return jsonError(
+        409,
+        `Duplicate reading for device "${parsed.deviceId}" sequence ${parsed.seq}; it was not counted again`
+      );
+    }
 
-    return NextResponse.json({ ok: true, reading }, { status: 201 });
+    return jsonOk({ reading: result.reading }, 201);
   } catch (error) {
     return handleRouteError(error);
   }

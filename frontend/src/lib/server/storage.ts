@@ -1,192 +1,150 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type {
+  Batch,
+  BatchEvent,
+  InspectionRecord,
+  LabEvidence,
+  MoistureAnchor,
+  Recommendation,
+  SensorReading,
+  WeightRecord,
+} from "@/lib/contracts/index";
+import { ApiError } from "./errors";
 
-// Temporary local types based on Section 6 of Context.md.
-// Replace with imports from @/lib/contracts once Person 1 publishes it.
-export type DataSource = "live" | "sim";
-
-export interface StoredReading {
-  batchId: string;
-  deviceId: string;
-  seq: number;
-  T: number;
-  RH: number | null;
-  dhtT: number | null;
-  ts: number;
-  source: DataSource;
+/**
+ * Single local JSON store for the hackathon MVP.
+ *
+ * All entities live in one file so a write is atomic across them (for example a
+ * weight record plus its batch event). Writes are serialized through a promise
+ * queue and written with temp-file + rename so a crash cannot leave half a file.
+ */
+export interface AlaichiStore {
+  version: 1;
+  batches: Batch[];
+  readings: SensorReading[];
+  weights: WeightRecord[];
+  anchors: MoistureAnchor[];
+  events: BatchEvent[];
+  recommendations: Recommendation[];
+  inspections: InspectionRecord[];
+  labEvidence: LabEvidence[];
+  /** Counters that cannot be derived from accepted readings alone. */
+  deviceStats: Record<string, { duplicateCount: number; rejectedCount: number }>;
 }
 
-export interface StoredWeight {
-  batchId: string;
-  grams: number;
-  demoInput: boolean;
-  ts: number;
+function emptyStore(): AlaichiStore {
+  return {
+    version: 1,
+    batches: [],
+    readings: [],
+    weights: [],
+    anchors: [],
+    events: [],
+    recommendations: [],
+    inspections: [],
+    labEvidence: [],
+    deviceStats: {},
+  };
 }
 
-export interface StoredAnchor {
-  batchId: string;
-  grams: number;
-  moisture: number;
-  ts: number;
+/**
+ * Resolve the runtime data directory. Commands can be run from the repository
+ * root or from `frontend/`, so handle both.
+ */
+function resolveDataDir(): string {
+  const cwd = process.cwd();
+  if (path.basename(cwd) === "frontend") {
+    return path.join(cwd, "data");
+  }
+  return path.join(cwd, "frontend", "data");
 }
 
-export interface StoredBatch {
-  id: string;
-  source: DataSource;
-  startedAt: number;
-  readings: StoredReading[];
-  weights: StoredWeight[];
-  anchor: StoredAnchor | null;
-}
+const DATA_DIR = resolveDataDir();
+const STORE_FILE = path.join(DATA_DIR, "store.json");
 
-interface DataStore {
-  batches: StoredBatch[];
-}
+let writeQueue: Promise<unknown> = Promise.resolve();
 
-const DATA_DIR =
-  path.basename(process.cwd()) === "frontend"
-    ? path.join(process.cwd(), "data")
-    : path.join(process.cwd(), "frontend", "data");
-
-const STORE_FILE = path.join(DATA_DIR, "batches.json");
-
-// Serialize writes so two concurrent requests cannot overwrite each other's updates.
-let writeQueue: Promise<void> = Promise.resolve();
-
-async function ensureDataDir(): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-}
-
-async function readStoreUnsafe(): Promise<DataStore> {
+async function readStoreUnsafe(): Promise<AlaichiStore> {
+  let raw: string;
   try {
-    const raw = await fs.readFile(STORE_FILE, "utf8");
-    const parsed = JSON.parse(raw) as Partial<DataStore>;
-    if (!parsed || !Array.isArray(parsed.batches)) {
-      return { batches: [] };
-    }
-    return { batches: parsed.batches };
+    raw = await fs.readFile(STORE_FILE, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { batches: [] };
+      return emptyStore();
     }
     throw error;
   }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<AlaichiStore>;
+    const store = emptyStore();
+    return {
+      ...store,
+      ...parsed,
+      // Guarantee the shapes services rely on even if an older file is missing keys.
+      version: 1,
+      batches: Array.isArray(parsed.batches) ? parsed.batches : [],
+      readings: Array.isArray(parsed.readings) ? parsed.readings : [],
+      weights: Array.isArray(parsed.weights) ? parsed.weights : [],
+      anchors: Array.isArray(parsed.anchors) ? parsed.anchors : [],
+      events: Array.isArray(parsed.events) ? parsed.events : [],
+      recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+      inspections: Array.isArray(parsed.inspections) ? parsed.inspections : [],
+      labEvidence: Array.isArray(parsed.labEvidence) ? parsed.labEvidence : [],
+      deviceStats: parsed.deviceStats && typeof parsed.deviceStats === "object" ? parsed.deviceStats : {},
+    };
+  } catch {
+    // Corrupt data must be reported, not silently replaced with an empty store.
+    throw new ApiError(
+      500,
+      "Local data store could not be parsed. Inspect frontend/data/store.json before continuing."
+    );
+  }
 }
 
-async function writeStoreUnsafe(store: DataStore): Promise<void> {
-  await ensureDataDir();
+async function writeStoreUnsafe(store: AlaichiStore): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
   const tempFile = `${STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tempFile, JSON.stringify(store, null, 2), "utf8");
   await fs.rename(tempFile, STORE_FILE);
 }
 
-function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
-  const result = writeQueue.then(task);
-  // Keep the queue alive even if one operation throws.
-  writeQueue = result.then(
+/**
+ * Read the store after all queued writes have committed. Never call this from
+ * inside `mutateStore` — use the store passed to the mutator instead.
+ */
+export async function readStore(): Promise<AlaichiStore> {
+  await writeQueue.catch(() => undefined);
+  return readStoreUnsafe();
+}
+
+/**
+ * Read-modify-write the store under the write queue. The mutator may throw to
+ * abort without touching the file (for example on a 409 conflict).
+ */
+export function mutateStore<T>(mutator: (store: AlaichiStore) => T | Promise<T>): Promise<T> {
+  const run = writeQueue.then(async () => {
+    const store = await readStoreUnsafe();
+    const result = await mutator(store);
+    await writeStoreUnsafe(store);
+    return result;
+  });
+
+  // Keep the queue alive even when an operation fails.
+  writeQueue = run.then(
     () => undefined,
     () => undefined
   );
-  return result;
+
+  return run;
 }
 
-export class StorageError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
+export function newId(prefix: string): string {
+  return `${prefix}_${randomUUID()}`;
 }
 
-export async function listBatches(): Promise<StoredBatch[]> {
-  const store = await readStoreUnsafe();
-  return store.batches;
-}
-
-export async function getBatchById(batchId: string): Promise<StoredBatch | null> {
-  const store = await readStoreUnsafe();
-  return store.batches.find((batch) => batch.id === batchId) ?? null;
-}
-
-export async function createBatch(input: {
-  id: string;
-  source: DataSource;
-  startedAt: number;
-}): Promise<StoredBatch> {
-  return enqueueWrite(async () => {
-    const store = await readStoreUnsafe();
-    const existing = store.batches.find((batch) => batch.id === input.id);
-    if (existing) {
-      throw new StorageError(409, `Batch "${input.id}" already exists`);
-    }
-
-    const created: StoredBatch = {
-      id: input.id,
-      source: input.source,
-      startedAt: input.startedAt,
-      readings: [],
-      weights: [],
-      anchor: null,
-    };
-
-    store.batches.push(created);
-    await writeStoreUnsafe(store);
-    return created;
-  });
-}
-
-export async function appendLiveReading(reading: StoredReading): Promise<StoredReading> {
-  return enqueueWrite(async () => {
-    const store = await readStoreUnsafe();
-    const batch = store.batches.find((item) => item.id === reading.batchId);
-    if (!batch) {
-      throw new StorageError(404, `Batch "${reading.batchId}" not found`);
-    }
-    if (batch.source !== "live") {
-      throw new StorageError(409, `Batch "${reading.batchId}" is not a live batch`);
-    }
-
-    const isDuplicate = batch.readings.some(
-      (existing) => existing.deviceId === reading.deviceId && existing.seq === reading.seq
-    );
-    if (isDuplicate) {
-      throw new StorageError(
-        409,
-        `Duplicate reading for device "${reading.deviceId}" seq ${reading.seq}`
-      );
-    }
-
-    batch.readings.push(reading);
-    await writeStoreUnsafe(store);
-    return reading;
-  });
-}
-
-export async function appendWeight(weight: StoredWeight): Promise<StoredWeight> {
-  return enqueueWrite(async () => {
-    const store = await readStoreUnsafe();
-    const batch = store.batches.find((item) => item.id === weight.batchId);
-    if (!batch) {
-      throw new StorageError(404, `Batch "${weight.batchId}" not found`);
-    }
-
-    batch.weights.push(weight);
-    await writeStoreUnsafe(store);
-    return weight;
-  });
-}
-
-export async function setAnchor(anchor: StoredAnchor): Promise<StoredAnchor> {
-  return enqueueWrite(async () => {
-    const store = await readStoreUnsafe();
-    const batch = store.batches.find((item) => item.id === anchor.batchId);
-    if (!batch) {
-      throw new StorageError(404, `Batch "${anchor.batchId}" not found`);
-    }
-
-    batch.anchor = anchor;
-    await writeStoreUnsafe(store);
-    return anchor;
-  });
+export function getDataDirectory(): string {
+  return DATA_DIR;
 }

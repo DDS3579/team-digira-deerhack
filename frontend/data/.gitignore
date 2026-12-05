@@ -1,0 +1,3 @@
+# Runtime store is local only. Keep the directory in Git, never the data.
+*
+!.gitignore
