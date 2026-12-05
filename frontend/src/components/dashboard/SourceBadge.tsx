@@ -3,59 +3,67 @@ import type { DataSource, TemperatureBand } from "@/lib/contracts";
 import type {
   BatchStatus,
   DeviceHealthStatus,
-  ProcessBand,
+  ProcessProfile,
   ProcessProfileStatus,
 } from "@/lib/contracts/index";
-import { cn } from "@/lib/utils";
+import { DEMO_PROCESS_PROFILE } from "@/lib/client/mock-adapter";
 
 export function SourceBadge({ source }: { source: DataSource }) {
-  if (source === "live") {
+  if (source === "sim") {
     return (
-      <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 font-semibold tracking-wide">
-        <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-white" />
-        LIVE
+      <Badge variant="warn" dot>
+        SIM
       </Badge>
     );
   }
-
   return (
-    <Badge
-      variant="outline"
-      className="border-amber-400 bg-amber-50 text-amber-900 font-semibold tracking-wide"
-    >
-      SIMULATION
+    <Badge variant="ok" dot pulseDot>
+      LIVE
     </Badge>
   );
 }
 
-const BAND_LABELS: Record<TemperatureBand | ProcessBand, string> = {
-  low: "Low (<25°C)",
-  main: "Main (25–27°C)",
-  final: "Final (27–29°C)",
-  finish: "Finish (27–29°C)",
-  over: "Over-Profile (>29°C)",
-};
-
-const BAND_STYLES: Record<TemperatureBand | ProcessBand, string> = {
-  low: "border-amber-300 bg-amber-50 text-amber-900",
-  main: "border-emerald-300 bg-emerald-50 text-emerald-900",
-  final: "border-amber-400 bg-amber-100 text-amber-950",
-  finish: "border-amber-400 bg-amber-100 text-amber-950",
-  over: "border-red-400 bg-red-600 text-white",
-};
-
-export function BandBadge({ band }: { band: TemperatureBand | ProcessBand | null }) {
+export function BandBadge({
+  band,
+  profile = DEMO_PROCESS_PROFILE,
+}: {
+  band: TemperatureBand | null;
+  profile?: ProcessProfile;
+}) {
   if (!band) {
     return (
-      <Badge variant="outline" className="text-slate-500">
+      <Badge variant="neutral" dot>
         No reading
       </Badge>
     );
   }
 
+  const { lowMaxC, mainMinC, mainMaxC, finishMaxC } = profile.bands;
+
+  if (band === "low") {
+    return (
+      <Badge variant="warn" dot>
+        Low (&lt;{lowMaxC}°C)
+      </Badge>
+    );
+  }
+  if (band === "main") {
+    return (
+      <Badge variant="ok" dot>
+        Main ({mainMinC}–{mainMaxC}°C)
+      </Badge>
+    );
+  }
+  if (band === "final") {
+    return (
+      <Badge variant="warn" dot>
+        Final ({mainMaxC}–{finishMaxC}°C)
+      </Badge>
+    );
+  }
   return (
-    <Badge variant="outline" className={cn("font-medium", BAND_STYLES[band])}>
-      {BAND_LABELS[band]}
+    <Badge variant="danger" dot>
+      Over (&gt;{finishMaxC}°C)
     </Badge>
   );
 }
@@ -63,21 +71,21 @@ export function BandBadge({ band }: { band: TemperatureBand | ProcessBand | null
 export function BatchStatusBadge({ status }: { status: BatchStatus }) {
   if (status === "active") {
     return (
-      <Badge className="bg-sky-600 text-white hover:bg-sky-600 font-medium">
+      <Badge variant="ok" dot>
         Active
       </Badge>
     );
   }
   if (status === "completed") {
     return (
-      <Badge variant="outline" className="border-slate-300 bg-slate-100 text-slate-800 font-medium">
+      <Badge variant="info" dot>
         Completed
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="border-slate-300 bg-white text-slate-600 font-medium">
-      Draft
+    <Badge variant="neutral" dot>
+      Archived
     </Badge>
   );
 }
@@ -85,13 +93,13 @@ export function BatchStatusBadge({ status }: { status: BatchStatus }) {
 export function ProfileStatusBadge({ status }: { status: ProcessProfileStatus }) {
   if (status === "validated") {
     return (
-      <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px]">
-        VALIDATED PROFILE
+      <Badge variant="ok" dot>
+        Validated profile
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-900 text-[10px]">
+    <Badge variant="warn" dot>
       DEMO PROFILE
     </Badge>
   );
@@ -102,32 +110,36 @@ export function DeviceStateBadge({
   ageSeconds,
 }: {
   status: DeviceHealthStatus;
-  ageSeconds: number | null;
+  ageSeconds?: number | null;
 }) {
-  const ageText = ageSeconds !== null ? ` · ${Math.round(ageSeconds)}s ago` : "";
+  const ageSuffix =
+    ageSeconds !== null && ageSeconds !== undefined
+      ? ` · ${Math.round(ageSeconds)}s ago`
+      : "";
+
   if (status === "online") {
     return (
-      <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800">
-        Online{ageText}
+      <Badge variant="ok" dot pulseDot className="tabular-nums">
+        Online{ageSuffix}
       </Badge>
     );
   }
   if (status === "delayed") {
     return (
-      <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-900">
-        Delayed{ageText}
+      <Badge variant="warn" dot className="tabular-nums">
+        Delayed{ageSuffix}
       </Badge>
     );
   }
   if (status === "offline") {
     return (
-      <Badge variant="outline" className="border-red-300 bg-red-50 text-red-800">
-        Offline{ageText}
+      <Badge variant="danger" dot className="tabular-nums">
+        Offline{ageSuffix}
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="border-slate-300 bg-slate-50 text-slate-600">
+    <Badge variant="neutral" dot>
       Never seen
     </Badge>
   );

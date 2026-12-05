@@ -11,9 +11,9 @@ import type {
   WeightEntry,
 } from "./contracts";
 
-export const LOW_BAND_MAX_C = 25;
-export const MAIN_BAND_MAX_C = 27;
-export const FINAL_BAND_MAX_C = 29;
+export const LOW_BAND_MAX_C = 45;
+export const MAIN_BAND_MAX_C = 55;
+export const FINAL_BAND_MAX_C = 65;
 
 export const MAX_READING_GAP_MS = 60_000; // 1 minute
 export const ALERT_CONSECUTIVE_COUNT = 3;

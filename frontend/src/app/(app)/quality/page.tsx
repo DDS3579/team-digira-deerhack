@@ -1,245 +1,434 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, FlaskConical, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fetchBatches, submitInspection, submitLabEvidence } from "@/lib/client/api";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { useAuth } from "@/hooks/use-auth";
+import {
+  fetchBatches,
+  submitInspection,
+  submitLabEvidence,
+} from "@/lib/client/api";
 import type { BatchSummary as LegacyBatchSummary } from "@/lib/contracts";
 import type { InspectionRecord, LabEvidence } from "@/lib/contracts/index";
 
 export default function QualityEvidencePage() {
+  const { user } = useAuth();
+  const defaultActor = user?.fullName || "Inspector";
+
   const [batches, setBatches] = useState<LegacyBatchSummary[]>([]);
   const [selectedBatchId, setSelectedBatchId] = useState("");
+  const [inspections, setInspections] = useState<InspectionRecord[]>([]);
+  const [labItems, setLabItems] = useState<LabEvidence[]>([]);
   const [mocked, setMocked] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [actor, setActor] = useState("Supervisor");
-  const [sampleId, setSampleId] = useState("SAMPLE-1");
-  const [observations, setObservations] = useState("");
-  const [defects, setDefects] = useState("");
-  const [extraneousPct, setExtraneousPct] = useState("");
+  // Inspection form
+  const [inspectorName, setInspectorName] = useState(defaultActor);
+  const [aroma, setAroma] = useState("");
+  const [smokeTaint, setSmokeTaint] = useState<
+    "none" | "mild" | "strong" | "unknown"
+  >("none");
+  const [observationInput, setObservationInput] = useState("");
+  const [observationTags, setObservationTags] = useState<string[]>([
+    "Uniform dark brown pods",
+    "Dry stem snap",
+  ]);
 
-  const [labName, setLabName] = useState("");
-  const [reportRef, setReportRef] = useState("");
-  const [testName, setTestName] = useState("Volatile Oil");
-  const [testValue, setTestValue] = useState("");
-  const [testUnit, setTestUnit] = useState("% v/w");
+  // Lab form
+  const [labName, setLabName] = useState("Accredited Food Lab");
+  const [testType, setTestType] = useState("Volatile Oil Content");
+  const [resultSummary, setResultSummary] = useState("");
+  const [passed, setPassed] = useState<"unknown" | "true" | "false">("true");
 
-  const [savedInspections, setSavedInspections] = useState<InspectionRecord[]>([]);
-  const [savedLabs, setSavedLabs] = useState<LabEvidence[]>([]);
+  const loadBatches = useCallback(async () => {
+    try {
+      const list = (await fetchBatches()) as unknown as LegacyBatchSummary[];
+      setBatches(list);
+      if (list.length > 0 && !selectedBatchId) {
+        setSelectedBatchId(list[0].id);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to load batches.",
+      );
+    }
+  }, [selectedBatchId]);
 
   useEffect(() => {
-    void fetchBatches()
-      .then((list) => {
-        const typed = list as unknown as LegacyBatchSummary[];
-        setBatches(typed);
-        if (typed[0]) setSelectedBatchId(typed[0].id);
-      })
-      .catch(() => {
-        // Ignore if backend is offline.
-      });
-  }, []);
+    const t = setTimeout(() => void loadBatches(), 0);
+    return () => clearTimeout(t);
+  }, [loadBatches]);
+
+  function addObservationTag() {
+    const trimmed = observationInput.trim();
+    if (!trimmed) return;
+    if (!observationTags.includes(trimmed)) {
+      setObservationTags((prev) => [...prev, trimmed]);
+    }
+    setObservationInput("");
+  }
 
   async function handleInspectionSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedBatchId || !observations.trim()) return;
-    const res = await submitInspection({
-      batchId: selectedBatchId,
-      actor: actor.trim() || "Supervisor",
-      sampleId: sampleId.trim() || "SAMPLE-1",
-      observations: observations.split(",").map((s) => s.trim()).filter(Boolean),
-      defectsObserved: defects ? defects.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
-      extraneousMatterPct: extraneousPct ? Number(extraneousPct) : undefined,
-    });
-    setMocked((prev) => prev || res.mocked);
-    setSavedInspections((prev) => [res.data, ...prev]);
-    setObservations("");
-    setDefects("");
-    setExtraneousPct("");
+    if (!selectedBatchId) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const pending = observationInput.trim();
+      const allObs = pending
+        ? Array.from(new Set([...observationTags, pending]))
+        : observationTags;
+
+      const res = await submitInspection({
+        batchId: selectedBatchId,
+        actor: inspectorName.trim() || defaultActor,
+        sampleId: "SAMPLE-1",
+        observations: [
+          ...(aroma.trim() ? [`Aroma: ${aroma.trim()}`] : []),
+          `Smoke taint: ${smokeTaint}`,
+          ...allObs,
+        ],
+      });
+      setInspections((prev) => [res.data, ...prev]);
+      setMocked(res.mocked);
+      setStatusMsg(`Saved physical inspection for ${selectedBatchId}.`);
+      setAroma("");
+      setObservationInput("");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to submit inspection.",
+      );
+    }
   }
 
   async function handleLabSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedBatchId || !labName.trim() || !reportRef.trim()) return;
-    const res = await submitLabEvidence({
-      batchId: selectedBatchId,
-      labName: labName.trim(),
-      reportReference: reportRef.trim(),
-      tests: [
-        {
-          name: testName.trim() || "Test",
-          value: testValue.trim() || undefined,
-          unit: testUnit.trim() || undefined,
-        },
-      ],
-    });
-    setMocked((prev) => prev || res.mocked);
-    setSavedLabs((prev) => [res.data, ...prev]);
-    setLabName("");
-    setReportRef("");
-    setTestValue("");
+    if (!selectedBatchId || !resultSummary.trim()) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await submitLabEvidence({
+        batchId: selectedBatchId,
+        labName: labName.trim() || "External Lab",
+        reportReference: `REF-${Date.now().toString().slice(-6)}`,
+        tests: [
+          {
+            name: testType.trim() || "Quality Test",
+            resultLabel: `${resultSummary.trim()}${
+              passed === "unknown" ? "" : passed === "true" ? " (Pass)" : " (Fail)"
+            }`,
+          },
+        ],
+      });
+      setLabItems((prev) => [res.data, ...prev]);
+      setMocked(res.mocked);
+      setStatusMsg(`Saved lab evidence for ${selectedBatchId}.`);
+      setResultSummary("");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to submit lab evidence.",
+      );
+    }
   }
+
+  const showMockBanner = mocked && process.env.NODE_ENV !== "production";
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-emerald-700" />
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Quality Evidence</h1>
-        </div>
-        <p className="text-xs text-slate-500">
-          Record manual physical inspections and external laboratory report metadata. Software does not certify food safety or export readiness.
-        </p>
-      </div>
+      <PageHeader
+        title="Quality Evidence"
+        description="Log physical inspections and accredited lab results. Process sensors never replace lab testing."
+        actions={
+          <div className="w-full sm:w-64">
+            <Select
+              value={selectedBatchId}
+              onValueChange={(val) => {
+                if (val) setSelectedBatchId(val);
+              }}
+            >
+              <SelectTrigger className="h-10 font-mono text-xs sm:h-9">
+                <SelectValue placeholder="Select target batch" />
+              </SelectTrigger>
+              <SelectContent>
+                {batches.map((b) => (
+                  <SelectItem
+                    key={b.id}
+                    value={b.id}
+                    className="font-mono text-xs"
+                  >
+                    {b.id} ({b.source.toUpperCase()})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        }
+      />
 
-      {mocked && (
-        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
-          <AlertTitle className="text-xs font-semibold">MOCK ADAPTER ACTIVE</AlertTitle>
-          <AlertDescription className="text-xs">
-            P1 endpoints (<code>/api/inspection</code>, <code>/api/lab-evidence</code>) are not yet live on the backend; entries shown here are stored in local session state only.
+      {showMockBanner && (
+        <Alert variant="warning">
+          <AlertTriangle className="size-4" />
+          <AlertTitle>Local fallback active</AlertTitle>
+          <AlertDescription>
+            Records are stored in this browser session while backend evidence storage is offline.
           </AlertDescription>
         </Alert>
       )}
 
-      <Card className="bg-white">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-semibold">Target Batch</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <select
-            value={selectedBatchId}
-            onChange={(e) => setSelectedBatchId(e.target.value)}
-            className="h-9 w-full sm:max-w-xs rounded-md border border-input bg-background px-3 text-xs font-mono"
-          >
-            {batches.length === 0 && <option value="">No batches found</option>}
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.id} ({b.source})
-              </option>
-            ))}
-          </select>
-        </CardContent>
-      </Card>
+      {statusMsg && (
+        <Alert variant="success">
+          <CheckCircle2 className="size-4" />
+          <AlertDescription>{statusMsg}</AlertDescription>
+        </Alert>
+      )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* Manual Inspection */}
-        <Card className="bg-white">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Physical Inspection</CardTitle>
-              <Badge variant="outline" className="text-[10px]">MANUAL ENTRY</Badge>
-            </div>
-            <CardDescription className="text-xs">
-              Record visual capsule checks, defects, and extraneous matter observations.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleInspectionSubmit} className="space-y-3">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="insp-actor" className="text-xs">Inspector</Label>
-                  <Input id="insp-actor" value={actor} onChange={(e) => setActor(e.target.value)} className="mt-1 h-8 text-xs" />
+      {errorMsg && (
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" />
+          <AlertDescription>{errorMsg}</AlertDescription>
+        </Alert>
+      )}
+
+      <Card className="rounded-xl border p-4 sm:p-5">
+        <Tabs defaultValue="inspection" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="inspection">
+              <ClipboardCheck className="size-3.5" />
+              Physical inspection
+            </TabsTrigger>
+            <TabsTrigger value="lab">
+              <FlaskConical className="size-3.5" />
+              Lab evidence
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="inspection">
+            <form onSubmit={handleInspectionSubmit} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="insp-name">Inspector name</Label>
+                  <Input
+                    id="insp-name"
+                    value={inspectorName}
+                    onChange={(e) => setInspectorName(e.target.value)}
+                    className="h-10 md:h-9"
+                  />
                 </div>
-                <div>
-                  <Label htmlFor="insp-sample" className="text-xs">Sample ID</Label>
-                  <Input id="insp-sample" value={sampleId} onChange={(e) => setSampleId(e.target.value)} className="mt-1 h-8 text-xs" />
+                <div className="space-y-1.5">
+                  <Label>Smoke taint</Label>
+                  <Select
+                    value={smokeTaint}
+                    onValueChange={(val) =>
+                      setSmokeTaint(
+                        val as "none" | "mild" | "strong" | "unknown",
+                      )
+                    }
+                  >
+                    <SelectTrigger className="h-10 w-full md:h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None observed</SelectItem>
+                      <SelectItem value="mild">Mild</SelectItem>
+                      <SelectItem value="strong">Strong</SelectItem>
+                      <SelectItem value="unknown">Unknown</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
-              <div>
-                <Label htmlFor="insp-obs" className="text-xs">Observations (comma-separated)</Label>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="insp-aroma">Aroma note</Label>
                 <Input
-                  id="insp-obs"
-                  value={observations}
-                  onChange={(e) => setObservations(e.target.value)}
-                  placeholder="e.g. Uniform dark brown, aromatic"
-                  className="mt-1 h-8 text-xs"
+                  id="insp-aroma"
+                  value={aroma}
+                  onChange={(e) => setAroma(e.target.value)}
+                  placeholder="Clean spicy camphor aroma"
+                  className="h-10 md:h-9"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="insp-obs">Observations</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {observationTags.map((tag) => (
+                    <Badge key={tag} variant="outline" className="gap-1 pr-1">
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setObservationTags((prev) =>
+                            prev.filter((t) => t !== tag),
+                          )
+                        }
+                        className="rounded-full p-0.5 hover:bg-muted"
+                        aria-label={`Remove ${tag}`}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    id="insp-obs"
+                    value={observationInput}
+                    onChange={(e) => setObservationInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addObservationTag();
+                      }
+                    }}
+                    placeholder="Type an observation and press Enter..."
+                    className="h-10 md:h-9"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={addObservationTag}
+                  >
+                    Add tag
+                  </Button>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                className="h-10 w-full sm:w-auto md:h-9"
+                disabled={!selectedBatchId}
+              >
+                Save physical inspection
+              </Button>
+            </form>
+          </TabsContent>
+
+          <TabsContent value="lab">
+            <form onSubmit={handleLabSubmit} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="lab-name">Laboratory name</Label>
+                  <Input
+                    id="lab-name"
+                    value={labName}
+                    onChange={(e) => setLabName(e.target.value)}
+                    className="h-10 md:h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="lab-type">Test type</Label>
+                  <Input
+                    id="lab-type"
+                    value={testType}
+                    onChange={(e) => setTestType(e.target.value)}
+                    placeholder="Volatile oil, moisture, aflatoxin..."
+                    className="h-10 md:h-9"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="lab-result">Result summary</Label>
+                <Textarea
+                  id="lab-result"
+                  rows={2}
+                  value={resultSummary}
+                  onChange={(e) => setResultSummary(e.target.value)}
+                  placeholder="e.g. Volatile oil 2.4% v/w; below aflatoxin limit"
                   required
                 />
               </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="insp-def" className="text-xs">Defects (optional)</Label>
-                  <Input id="insp-def" value={defects} onChange={(e) => setDefects(e.target.value)} placeholder="e.g. 2% cracked" className="mt-1 h-8 text-xs" />
-                </div>
-                <div>
-                  <Label htmlFor="insp-ext" className="text-xs">Extraneous Matter % (optional)</Label>
-                  <Input id="insp-ext" type="number" step="0.1" min="0" max="100" value={extraneousPct} onChange={(e) => setExtraneousPct(e.target.value)} className="mt-1 h-8 text-xs" />
-                </div>
+
+              <div className="space-y-1.5 sm:max-w-xs">
+                <Label>Outcome</Label>
+                <Select
+                  value={passed}
+                  onValueChange={(val) =>
+                    setPassed(val as "unknown" | "true" | "false")
+                  }
+                >
+                  <SelectTrigger className="h-10 w-full md:h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="true">Pass</SelectItem>
+                    <SelectItem value="false">Fail</SelectItem>
+                    <SelectItem value="unknown">Informational / Pending</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-              <Button type="submit" size="sm" disabled={!selectedBatchId}>
-                Record Inspection
+
+              <Button
+                type="submit"
+                className="h-10 w-full sm:w-auto md:h-9"
+                disabled={!selectedBatchId}
+              >
+                Save lab evidence
               </Button>
             </form>
-          </CardContent>
-        </Card>
+          </TabsContent>
+        </Tabs>
+      </Card>
 
-        {/* Lab Evidence */}
-        <Card className="bg-white">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Laboratory Evidence</CardTitle>
-              <Badge variant="outline" className="border-sky-300 bg-sky-50 text-sky-900 text-[10px]">
-                LAB RESULT
-              </Badge>
-            </div>
+      {(inspections.length > 0 || labItems.length > 0) && (
+        <Card className="rounded-xl border p-4 sm:p-5">
+          <CardHeader className="p-0 pb-3">
+            <CardTitle className="text-base font-semibold">
+              Session evidence log
+            </CardTitle>
             <CardDescription className="text-xs">
-              Attach external accredited lab report references (volatile oil, PAH, aflatoxin, moisture).
+              Submitted during this session.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={handleLabSubmit} className="space-y-3">
-              <div className="grid gap-2 sm:grid-cols-2">
+          <CardContent className="space-y-2 p-0">
+            {inspections.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+              >
                 <div>
-                  <Label htmlFor="lab-name" className="text-xs">Laboratory Name</Label>
-                  <Input id="lab-name" value={labName} onChange={(e) => setLabName(e.target.value)} placeholder="e.g. DFTQC Lab" className="mt-1 h-8 text-xs" required />
+                  <span className="font-mono font-medium">{item.batchId}</span> ·{" "}
+                  Physical inspection by {item.actor} ({item.observations.join(", ")})
                 </div>
-                <div>
-                  <Label htmlFor="lab-ref" className="text-xs">Report Reference</Label>
-                  <Input id="lab-ref" value={reportRef} onChange={(e) => setReportRef(e.target.value)} placeholder="e.g. RPT-2026-041" className="mt-1 h-8 text-xs" required />
-                </div>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <div>
-                  <Label htmlFor="lab-test" className="text-xs">Test Name</Label>
-                  <Input id="lab-test" value={testName} onChange={(e) => setTestName(e.target.value)} className="mt-1 h-8 text-xs" />
-                </div>
-                <div>
-                  <Label htmlFor="lab-val" className="text-xs">Value</Label>
-                  <Input id="lab-val" value={testValue} onChange={(e) => setTestValue(e.target.value)} placeholder="e.g. 2.1" className="mt-1 h-8 text-xs" />
-                </div>
-                <div>
-                  <Label htmlFor="lab-unit" className="text-xs">Unit</Label>
-                  <Input id="lab-unit" value={testUnit} onChange={(e) => setTestUnit(e.target.value)} className="mt-1 h-8 text-xs" />
-                </div>
-              </div>
-              <Button type="submit" size="sm" variant="secondary" disabled={!selectedBatchId}>
-                Attach Lab Metadata
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-
-      {(savedInspections.length > 0 || savedLabs.length > 0) && (
-        <Card className="bg-white">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Session Evidence Log</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {savedInspections.map((ins) => (
-              <div key={ins.id} className="rounded border p-2.5">
-                <Badge variant="outline" className="mr-2 text-[10px]">MANUAL ENTRY</Badge>
-                <span className="font-mono font-semibold">{ins.batchId}</span> · {ins.observations.join(", ")}
+                <Badge variant="ok">Inspection</Badge>
               </div>
             ))}
-            {savedLabs.map((lab) => (
-              <div key={lab.id} className="rounded border p-2.5">
-                <Badge variant="outline" className="mr-2 border-sky-300 bg-sky-50 text-sky-900 text-[10px]">LAB RESULT</Badge>
-                <span className="font-mono font-semibold">{lab.batchId}</span> · {lab.labName} ({lab.reportReference})
+            {labItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+              >
+                <div>
+                  <span className="font-mono font-medium">{item.batchId}</span> ·{" "}
+                  {item.labName}:{" "}
+                  {item.tests
+                    .map((t) => `${t.name} — ${t.resultLabel ?? t.value ?? ""}`)
+                    .join("; ")}
+                </div>
+                <Badge variant="info">Lab</Badge>
               </div>
             ))}
           </CardContent>

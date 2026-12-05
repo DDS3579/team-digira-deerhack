@@ -2,12 +2,58 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { FileText, Play, Plus, Printer, RefreshCw, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  ExternalLink,
+  Layers,
+  MoreHorizontal,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -16,329 +62,550 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ProfileStatusBadge, SourceBadge } from "@/components/dashboard/SourceBadge";
-import { createBatch, fetchBatches, triggerSimulation } from "@/lib/client/api";
-import type { BatchSummary as LegacyBatchSummary } from "@/lib/contracts";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  BatchStatusBadge,
+  SourceBadge,
+} from "@/components/dashboard/SourceBadge";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { createBatch, fetchBatches } from "@/lib/client/api";
+import type { DataSource } from "@/lib/contracts";
+import type { BatchSummary } from "@/lib/contracts/index";
+
+type ExtendedSummary = BatchSummary & {
+  originDistrict?: string;
+};
+
+function formatRelativeDate(ts: number): string {
+  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const hrs = Math.round(diffMin / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" });
+}
 
 export default function BatchesPage() {
-  const [batches, setBatches] = useState<LegacyBatchSummary[]>([]);
+  const router = useRouter();
+  const [batches, setBatches] = useState<ExtendedSummary[]>([]);
+  const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<"all" | DataSource>("all");
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Create batch dialog
+  const [createOpen, setCreateOpen] = useState(false);
   const [newBatchId, setNewBatchId] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sourceFilter, setSourceFilter] = useState<"all" | "live" | "sim">("all");
+  const [newOrigin, setNewOrigin] = useState("Ilam Cooperative — Kiln 1");
+  const [creating, setCreating] = useState(false);
+
+  // Compare state
   const [compareA, setCompareA] = useState<string>("");
   const [compareB, setCompareB] = useState<string>("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchBatches();
-      setBatches(data as unknown as LegacyBatchSummary[]);
+      const list = (await fetchBatches()) as unknown as ExtendedSummary[];
+      setBatches(list);
       setErrorMsg(null);
+      if (list.length >= 2) {
+        setCompareA((prev) => prev || list[0].id);
+        setCompareB((prev) => prev || list[1].id);
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Unable to load batches from API.");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to load batches.",
+      );
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), 0);
-    return () => clearTimeout(timer);
+    const t = setTimeout(() => void load(), 0);
+    return () => clearTimeout(t);
   }, [load]);
 
-  const filteredBatches = useMemo(() => {
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return batches.filter((b) => {
-      const matchesSearch = b.id.toLowerCase().includes(searchQuery.trim().toLowerCase());
-      const matchesSource = sourceFilter === "all" || b.source === sourceFilter;
-      return matchesSearch && matchesSource;
+      if (sourceFilter !== "all" && b.source !== sourceFilter) return false;
+      if (q && !b.id.toLowerCase().includes(q)) return false;
+      return true;
     });
-  }, [batches, searchQuery, sourceFilter]);
+  }, [batches, search, sourceFilter]);
+
+  async function handleCreateBatch(e: React.FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    setErrorMsg(null);
+    try {
+      const id =
+        newBatchId.trim() ||
+        `B-LIVE-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}`;
+      await createBatch({
+        id,
+        source: "live",
+        originDistrict: newOrigin.trim() || undefined,
+      });
+      setNewBatchId("");
+      setCreateOpen(false);
+      await load();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to start batch.",
+      );
+    } finally {
+      setCreating(false);
+    }
+  }
 
   const batchA = batches.find((b) => b.id === compareA) ?? null;
   const batchB = batches.find((b) => b.id === compareB) ?? null;
 
-  async function handleCreateLive(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmed = newBatchId.trim() || `B-LIVE-${Date.now().toString().slice(-4)}`;
-    setBusy(true);
-    try {
-      await createBatch({ id: trimmed, source: "live", startImmediately: true });
-      setNewBatchId("");
-      await load();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to create batch.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleGenerateSim() {
-    setBusy(true);
-    try {
-      await triggerSimulation();
-      await load();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to generate simulation batch.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Batch History &amp; Comparison
-          </h1>
-          <p className="text-xs text-slate-500">
-            Search recorded LIVE and SIMULATION batches, review evidence state, and open printable passports.
-          </p>
-        </div>
-
-        <Button variant="outline" size="sm" onClick={handleGenerateSim} disabled={busy}>
-          <Play className="mr-1.5 h-3.5 w-3.5" />
-          Generate 24h Simulation
-        </Button>
-      </div>
-
-      {/* Create LIVE Batch */}
-      <Card className="bg-white">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-semibold text-slate-900">
-            Start New LIVE Batch
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleCreateLive} className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              placeholder="Batch ID (e.g. B-LIVE-01)"
-              value={newBatchId}
-              onChange={(e) => setNewBatchId(e.target.value)}
-              className="sm:max-w-xs font-mono"
-            />
-            <Button type="submit" disabled={busy}>
-              <Plus className="mr-1.5 h-4 w-4" />
-              Create LIVE Batch
+      <PageHeader
+        title="Batches"
+        description="Search curing runs, inspect evidence completeness, and compare measured process metrics."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw
+                className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+              />
+              Refresh
             </Button>
-          </form>
-        </CardContent>
-      </Card>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-3.5" />
+              New batch
+            </Button>
+          </>
+        }
+      />
 
       {errorMsg && (
-        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
-          <AlertTitle className="text-sm font-semibold">API Notice</AlertTitle>
-          <AlertDescription className="text-xs">{errorMsg}</AlertDescription>
+        <Alert variant="warning">
+          <AlertTriangle className="size-4" />
+          <AlertTitle>Notice</AlertTitle>
+          <AlertDescription>{errorMsg}</AlertDescription>
         </Alert>
       )}
 
-      {/* Search & Filter */}
-      <Card className="bg-white">
-        <CardHeader className="pb-3">
+      <Tabs defaultValue="history" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="history">
+            History ({batches.length})
+          </TabsTrigger>
+          <TabsTrigger value="compare" disabled={batches.length < 2}>
+            Compare
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="history" className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Recorded Batches ({filteredBatches.length})
-            </CardTitle>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search batch ID…"
-                  className="h-8 pl-8 text-xs w-44"
-                />
-              </div>
-              <div className="flex gap-1">
-                {(["all", "live", "sim"] as const).map((src) => (
-                  <Button
-                    key={src}
-                    size="sm"
-                    variant={sourceFilter === src ? "default" : "outline"}
-                    onClick={() => setSourceFilter(src)}
-                    className="h-8 text-xs uppercase"
-                  >
-                    {src}
-                  </Button>
-                ))}
-              </div>
-            </div>
+            <InputGroup className="sm:max-w-sm">
+              <InputGroupAddon>
+                <Search className="size-4 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by batch ID..."
+              />
+            </InputGroup>
+
+            <ToggleGroup
+              value={[sourceFilter]}
+              onValueChange={(vals) => {
+                const next = vals[0] as "all" | DataSource | undefined;
+                if (next) setSourceFilter(next);
+              }}
+              variant="outline"
+              size="sm"
+            >
+              <ToggleGroupItem value="all">All</ToggleGroupItem>
+              <ToggleGroupItem value="live">LIVE</ToggleGroupItem>
+              <ToggleGroupItem value="sim">SIM</ToggleGroupItem>
+            </ToggleGroup>
           </div>
-        </CardHeader>
-        <CardContent>
+
           {loading ? (
-            <div className="flex h-32 items-center justify-center text-sm text-slate-500">
-              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-              Loading batches…
-            </div>
-          ) : filteredBatches.length === 0 ? (
-            <p className="text-sm text-slate-500 py-4">
-              No batches match your filter. Create a LIVE batch or generate a 24-hour simulation.
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Batch ID</TableHead>
-                  <TableHead>Source &amp; Profile</TableHead>
-                  <TableHead>Started</TableHead>
-                  <TableHead>Readings</TableHead>
-                  <TableHead>Moisture Evidence</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredBatches.map((batch) => (
-                  <TableRow key={batch.id}>
-                    <TableCell className="font-mono font-semibold text-slate-900">
-                      {batch.id}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <SourceBadge source={batch.source} />
-                        <ProfileStatusBadge status="demo_only" />
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-xs text-slate-600">
-                      {batch.startedAt ? new Date(batch.startedAt).toLocaleString() : "Draft"}
-                    </TableCell>
-                    <TableCell className="text-xs text-slate-700">
-                      {batch.readingCount ?? 0}
-                    </TableCell>
-                    <TableCell>
-                      {batch.hasAnchor ? (
-                        <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100 text-[10px]">
-                          METER ANCHORED
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-[10px] text-amber-800 border-amber-300">
-                          ESTIMATED ONLY
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Link
-                          href={`/batches/${encodeURIComponent(batch.id)}`}
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
-                        >
-                          <FileText className="mr-1 h-3.5 w-3.5" />
-                          Workspace
-                        </Link>
-                        <Link
-                          href={`/card/${encodeURIComponent(batch.id)}`}
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
-                        >
-                          <Printer className="mr-1 h-3.5 w-3.5" />
-                          Passport
-                        </Link>
-                      </div>
-                    </TableCell>
-                  </TableRow>
+            <Card className="rounded-xl border p-5">
+              <div className="space-y-3">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
                 ))}
-              </TableBody>
-            </Table>
+              </div>
+            </Card>
+          ) : filtered.length === 0 ? (
+            <Empty className="min-h-[260px] border bg-card">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Layers className="size-5" />
+                </EmptyMedia>
+                <EmptyTitle>No batches found</EmptyTitle>
+                <EmptyDescription>
+                  Start a new live batch or adjust your search and source filters.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
+                  <Plus className="size-3.5" />
+                  New batch
+                </Button>
+              </EmptyContent>
+            </Empty>
+          ) : (
+            <>
+              {/* Desktop Table */}
+              <Card className="hidden rounded-xl border p-0 md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Batch ID</TableHead>
+                      <TableHead>Source</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Started</TableHead>
+                      <TableHead className="text-right">Readings</TableHead>
+                      <TableHead className="text-right">Latest temp</TableHead>
+                      <TableHead className="text-right">Moisture</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filtered.map((b) => (
+                      <TableRow
+                        key={b.id}
+                        className="cursor-pointer"
+                        onClick={() =>
+                          router.push(`/batches/${encodeURIComponent(b.id)}`)
+                        }
+                      >
+                        <TableCell className="font-mono text-sm font-medium">
+                          {b.id}
+                        </TableCell>
+                        <TableCell>
+                          <SourceBadge source={b.source} />
+                        </TableCell>
+                        <TableCell>
+                          <BatchStatusBadge status={b.status ?? "active"} />
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground tabular-nums">
+                          {b.startedAt ? formatRelativeDate(b.startedAt) : "Not started"}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {b.readingCount}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {b.latestReading ? `${b.latestReading.T.toFixed(1)} °C` : "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Badge variant={b.hasAnchor ? "ok" : "neutral"}>
+                            {b.hasAnchor ? "Anchored" : "Estimated"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell
+                          className="text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1">
+                            <Link
+                              href={`/batches/${encodeURIComponent(b.id)}`}
+                              className={buttonVariants({
+                                variant: "outline",
+                                size: "sm",
+                              })}
+                            >
+                              Open
+                            </Link>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger
+                                render={
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`More actions for ${b.id}`}
+                                  />
+                                }
+                              >
+                                <MoreHorizontal className="size-4" />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  render={
+                                    <Link
+                                      href={`/batches/${encodeURIComponent(b.id)}`}
+                                    />
+                                  }
+                                >
+                                  <ExternalLink className="size-4" />
+                                  Workspace
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  render={
+                                    <Link
+                                      href={`/card/${encodeURIComponent(b.id)}`}
+                                    />
+                                  }
+                                >
+                                  <Printer className="size-4" />
+                                  Passport
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+
+              {/* Mobile Card List */}
+              <div className="space-y-3 md:hidden">
+                {filtered.map((b) => (
+                  <Card key={b.id} className="rounded-xl border p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <Link
+                          href={`/batches/${encodeURIComponent(b.id)}`}
+                          className="font-mono text-sm font-semibold text-foreground hover:underline"
+                        >
+                          {b.id}
+                        </Link>
+                        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                          {b.startedAt
+                            ? `Started ${formatRelativeDate(b.startedAt)}`
+                            : "Not started"}
+                        </p>
+                      </div>
+                      <SourceBadge source={b.source} />
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                      <BatchStatusBadge status={b.status ?? "active"} />
+                      <Badge variant="outline">{b.readingCount} readings</Badge>
+                      <Badge variant="outline">
+                        {b.latestReading ? `${b.latestReading.T.toFixed(1)} °C` : "No temp"}
+                      </Badge>
+                      <Badge variant={b.hasAnchor ? "ok" : "neutral"}>
+                        {b.hasAnchor ? "Anchored" : "Estimated"}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-3 flex gap-2">
+                      <Link
+                        href={`/batches/${encodeURIComponent(b.id)}`}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                          className: "flex-1 h-10",
+                        })}
+                      >
+                        Open workspace
+                      </Link>
+                      <Link
+                        href={`/card/${encodeURIComponent(b.id)}`}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                          className: "h-10",
+                        })}
+                      >
+                        <Printer className="size-4" />
+                      </Link>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </>
           )}
-        </CardContent>
-      </Card>
+        </TabsContent>
 
-      {/* Two-Batch Comparison (Measured Metrics Only) */}
-      {batches.length >= 2 && (
-        <Card className="bg-white">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Compare Two Batches (Measured Metrics Only)
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Compares recorded readings, weights, and evidence presence without assigning a quality rank or score.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="compare-a" className="text-xs font-medium text-slate-700">
-                  Batch A
-                </label>
-                <select
-                  id="compare-a"
-                  value={compareA}
-                  onChange={(e) => setCompareA(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  <option value="">Select first batch…</option>
-                  {batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.id} ({b.source})
-                    </option>
-                  ))}
-                </select>
+        <TabsContent value="compare">
+          <Card className="rounded-xl border p-4 sm:p-5">
+            <CardHeader className="p-0 pb-4">
+              <CardTitle className="text-base font-semibold">
+                Compare measured process metrics
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 p-0">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Batch A</Label>
+                  <Select
+                    value={compareA}
+                    onValueChange={(v) => {
+                      if (v) setCompareA(v);
+                    }}
+                  >
+                    <SelectTrigger className="h-10 font-mono text-xs sm:h-9">
+                      <SelectValue placeholder="Select Batch A" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {batches.map((b) => (
+                        <SelectItem
+                          key={b.id}
+                          value={b.id}
+                          className="font-mono text-xs"
+                        >
+                          {b.id} ({b.source.toUpperCase()})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Batch B</Label>
+                  <Select
+                    value={compareB}
+                    onValueChange={(v) => {
+                      if (v) setCompareB(v);
+                    }}
+                  >
+                    <SelectTrigger className="h-10 font-mono text-xs sm:h-9">
+                      <SelectValue placeholder="Select Batch B" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {batches.map((b) => (
+                        <SelectItem
+                          key={b.id}
+                          value={b.id}
+                          className="font-mono text-xs"
+                        >
+                          {b.id} ({b.source.toUpperCase()})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div>
-                <label htmlFor="compare-b" className="text-xs font-medium text-slate-700">
-                  Batch B
-                </label>
-                <select
-                  id="compare-b"
-                  value={compareB}
-                  onChange={(e) => setCompareB(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  <option value="">Select second batch…</option>
-                  {batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.id} ({b.source})
-                    </option>
-                  ))}
-                </select>
-              </div>
+
+              {batchA && batchB && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Metric</TableHead>
+                      <TableHead className="font-mono">{batchA.id}</TableHead>
+                      <TableHead className="font-mono">{batchB.id}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {[
+                      {
+                        label: "Source",
+                        a: batchA.source.toUpperCase(),
+                        b: batchB.source.toUpperCase(),
+                      },
+                      {
+                        label: "Accepted readings",
+                        a: String(batchA.readingCount),
+                        b: String(batchB.readingCount),
+                      },
+                      {
+                        label: "Latest temperature",
+                        a:
+                          batchA.latestReading !== null
+                            ? `${batchA.latestReading.T.toFixed(1)} °C`
+                            : "—",
+                        b:
+                          batchB.latestReading !== null
+                            ? `${batchB.latestReading.T.toFixed(1)} °C`
+                            : "—",
+                      },
+                      {
+                        label: "Latest weight",
+                        a:
+                          batchA.latestWeightGrams !== null
+                            ? `${batchA.latestWeightGrams.toFixed(1)} g`
+                            : "—",
+                        b:
+                          batchB.latestWeightGrams !== null
+                            ? `${batchB.latestWeightGrams.toFixed(1)} g`
+                            : "—",
+                      },
+                      {
+                        label: "Moisture evidence",
+                        a: batchA.hasAnchor ? "Meter anchored" : "Estimated / none",
+                        b: batchB.hasAnchor ? "Meter anchored" : "Estimated / none",
+                      },
+                    ].map((row) => {
+                      const differs = row.a !== row.b;
+                      return (
+                        <TableRow
+                          key={row.label}
+                          className={differs ? "bg-status-warn-soft/50" : undefined}
+                        >
+                          <TableCell className="text-muted-foreground">
+                            {row.label}
+                          </TableCell>
+                          <TableCell className="font-medium tabular-nums">
+                            {row.a}
+                          </TableCell>
+                          <TableCell className="font-medium tabular-nums">
+                            {row.b}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Start new live batch</DialogTitle>
+            <DialogDescription>
+              Create a new batch ID to receive ESP32-S3 telemetry and manual measurements.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateBatch} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="dlg-batch-id">Batch ID (optional)</Label>
+              <Input
+                id="dlg-batch-id"
+                value={newBatchId}
+                onChange={(e) => setNewBatchId(e.target.value)}
+                placeholder="Auto-generated if blank"
+                className="font-mono"
+              />
             </div>
-
-            {batchA && batchB && (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Metric</TableHead>
-                    <TableHead className="font-mono">{batchA.id}</TableHead>
-                    <TableHead className="font-mono">{batchB.id}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  <TableRow>
-                    <TableCell className="text-xs font-medium">Data Source</TableCell>
-                    <TableCell><SourceBadge source={batchA.source} /></TableCell>
-                    <TableCell><SourceBadge source={batchB.source} /></TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell className="text-xs font-medium">Recorded Readings</TableCell>
-                    <TableCell className="text-xs">{batchA.readingCount ?? 0}</TableCell>
-                    <TableCell className="text-xs">{batchB.readingCount ?? 0}</TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell className="text-xs font-medium">Latest Temp (DS18B20)</TableCell>
-                    <TableCell className="text-xs">
-                      {batchA.latestReading ? `${batchA.latestReading.T.toFixed(1)} °C` : "Unavailable"}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {batchB.latestReading ? `${batchB.latestReading.T.toFixed(1)} °C` : "Unavailable"}
-                    </TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell className="text-xs font-medium">Moisture Meter Anchor</TableCell>
-                    <TableCell className="text-xs">
-                      {batchA.hasAnchor ? "MEASURED" : "Not recorded"}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {batchB.hasAnchor ? "MEASURED" : "Not recorded"}
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      )}
+            <div className="space-y-1.5">
+              <Label htmlFor="dlg-origin">Origin / Dryer</Label>
+              <Input
+                id="dlg-origin"
+                value={newOrigin}
+                onChange={(e) => setNewOrigin(e.target.value)}
+                placeholder="Ilam Cooperative — Kiln 1"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creating}>
+                {creating ? "Starting..." : "Start live batch"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

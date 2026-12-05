@@ -15,7 +15,7 @@ export function BatchPassportView({ passport }: BatchPassportViewProps) {
   const { durations, coverage } = metrics;
 
   return (
-    <article className="mx-auto max-w-4xl space-y-6 rounded-xl border border-slate-300 bg-white p-6 text-slate-900 shadow-sm print:max-w-none print:rounded-none print:border-slate-400 print:p-4 print:shadow-none">
+    <article className="mx-auto max-w-4xl space-y-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm print:max-w-none print:rounded-none print:border-border print:bg-white print:p-4 print:text-black print:shadow-none">
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
         <div className="space-y-1">
@@ -38,7 +38,7 @@ export function BatchPassportView({ passport }: BatchPassportViewProps) {
             <Badge variant="outline" className="uppercase">
               {passport.status}
             </Badge>
-            <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-900">
+            <Badge variant={profile.status === "demo_only" ? "warn" : "ok"}>
               {profile.status === "demo_only" ? "DEMO PROFILE" : "VALIDATED PROFILE"}
             </Badge>
           </div>
@@ -259,8 +259,9 @@ export function BatchPassportView({ passport }: BatchPassportViewProps) {
       </section>
 
       {/* Disclaimer Footer */}
-      <footer className="border-t border-slate-300 pt-3 text-xs font-medium text-slate-700">
-        {passport.disclaimer}
+      <footer className="space-y-1 border-t pt-3 text-xs font-medium text-muted-foreground">
+        <p>{passport.disclaimer}</p>
+        <p>Decision-support prototype. Not a certified kiln controller.</p>
       </footer>
     </article>
   );

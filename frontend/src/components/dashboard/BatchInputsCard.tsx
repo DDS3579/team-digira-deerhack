@@ -1,286 +1,397 @@
 "use client";
 
 import { useState } from "react";
+import { AlertCircle, Droplet, Scale } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
-import { anchorFormSchema, weightFormSchema } from "@/lib/client/api";
-import type { MoistureAnchorInput, WeightRecordInput } from "@/lib/contracts/index";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useIsMobile } from "@/hooks/use-mobile";
+import type { WeightEntry } from "@/lib/contracts";
+import type {
+  MoistureAnchorInput,
+  WeightRecordInput,
+} from "@/lib/contracts/index";
 
-interface BatchInputsCardProps {
+interface BatchInputsSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultTab?: "weight" | "anchor";
   batchId: string;
-  weights: ReadonlyArray<{ ts: number; grams: number; sampleId?: string; demoInput: boolean }>;
-  onAddWeight: (input: WeightRecordInput) => Promise<void>;
-  onSetAnchor: (input: MoistureAnchorInput) => Promise<void>;
+  isSim: boolean;
+  weights: readonly WeightEntry[];
+  onSubmitWeight: (input: WeightRecordInput) => Promise<void>;
+  onSubmitAnchor: (input: MoistureAnchorInput) => Promise<void>;
 }
 
-export function BatchInputsCard({
+export function BatchInputsSheet({
+  open,
+  onOpenChange,
+  defaultTab = "weight",
   batchId,
+  isSim,
   weights,
-  onAddWeight,
-  onSetAnchor,
-}: BatchInputsCardProps) {
-  const [weightGrams, setWeightGrams] = useState("");
-  const [weightSampleId, setWeightSampleId] = useState("SAMPLE-1");
-  const [demoInput, setDemoInput] = useState(true);
-  const [weightError, setWeightError] = useState<string | null>(null);
-  const [weightBusy, setWeightBusy] = useState(false);
+  onSubmitWeight,
+  onSubmitAnchor,
+}: BatchInputsSheetProps) {
+  const isMobile = useIsMobile();
 
+  // Weight form state
+  const [weightGrams, setWeightGrams] = useState("");
+  const [sampleId, setSampleId] = useState("SAMPLE-1");
+  const [isDemoWeight, setIsDemoWeight] = useState(isSim);
+  const [weightFieldError, setWeightFieldError] = useState<string | null>(null);
+  const [weightSubmitting, setWeightSubmitting] = useState(false);
+
+  // Anchor form state
   const [anchorGrams, setAnchorGrams] = useState("");
-  const [anchorPercent, setAnchorPercent] = useState("");
+  const [anchorPct, setAnchorPct] = useState("");
   const [anchorSampleId, setAnchorSampleId] = useState("SAMPLE-1");
-  const [meterLabel, setMeterLabel] = useState("");
-  const [anchorError, setAnchorError] = useState<string | null>(null);
-  const [anchorBusy, setAnchorBusy] = useState(false);
+  const [meterLabel, setMeterLabel] = useState("Handheld Meter");
+  const [anchorFieldError, setAnchorFieldError] = useState<string | null>(null);
+  const [anchorSubmitting, setAnchorSubmitting] = useState(false);
+
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   async function handleWeightSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setWeightError(null);
+    setWeightFieldError(null);
+    setSubmitError(null);
 
-    const parsed = weightFormSchema.safeParse({
-      grams: Number(weightGrams),
-      sampleId: weightSampleId,
-      demoInput,
-    });
-    if (!parsed.success) {
-      setWeightError(parsed.error.issues[0]?.message ?? "Invalid weight.");
+    const parsed = Number(weightGrams);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setWeightFieldError("Enter a positive weight in grams.");
       return;
     }
 
-    setWeightBusy(true);
+    setWeightSubmitting(true);
     try {
-      await onAddWeight({
+      await onSubmitWeight({
         batchId,
-        grams: parsed.data.grams,
-        sampleId: parsed.data.sampleId,
-        demoInput: parsed.data.demoInput,
+        grams: parsed,
+        sampleId: sampleId.trim() || "SAMPLE-1",
         source: "manual_entry",
+        demoInput: isDemoWeight || isSim,
       });
       setWeightGrams("");
     } catch (err) {
-      setWeightError(err instanceof Error ? err.message : "Failed to save weight.");
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to save weight entry.",
+      );
     } finally {
-      setWeightBusy(false);
+      setWeightSubmitting(false);
     }
   }
 
   async function handleAnchorSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setAnchorError(null);
+    setAnchorFieldError(null);
+    setSubmitError(null);
 
-    const rawPercent = Number(anchorPercent);
-    const moistureFraction = rawPercent / 100;
-
-    const parsed = anchorFormSchema.safeParse({
-      grams: Number(anchorGrams),
-      sampleId: anchorSampleId,
-      moistureFraction,
-      meterLabel: meterLabel || undefined,
-    });
-    if (!parsed.success) {
-      setAnchorError(parsed.error.issues[0]?.message ?? "Invalid anchor values.");
+    const parsedPct = Number(anchorPct);
+    const parsedGrams = Number(anchorGrams || (weights[weights.length - 1]?.grams ?? 0));
+    if (!Number.isFinite(parsedPct) || parsedPct < 1 || parsedPct > 95) {
+      setAnchorFieldError("Enter a moisture percentage between 1 and 95.");
+      return;
+    }
+    if (!Number.isFinite(parsedGrams) || parsedGrams <= 0) {
+      setAnchorFieldError("Enter the sample weight in grams (> 0).");
       return;
     }
 
-    setAnchorBusy(true);
+    setAnchorSubmitting(true);
     try {
-      await onSetAnchor({
+      await onSubmitAnchor({
         batchId,
-        grams: parsed.data.grams,
-        sampleId: parsed.data.sampleId,
-        moistureFraction: parsed.data.moistureFraction,
-        meterLabel: parsed.data.meterLabel,
+        grams: parsedGrams,
+        moistureFraction: parsedPct / 100,
+        sampleId: anchorSampleId.trim() || "SAMPLE-1",
+        meterLabel: meterLabel.trim() || undefined,
       });
+      setAnchorPct("");
       setAnchorGrams("");
-      setAnchorPercent("");
     } catch (err) {
-      setAnchorError(err instanceof Error ? err.message : "Failed to save anchor.");
+      setSubmitError(
+        err instanceof Error ? err.message : "Failed to save moisture anchor.",
+      );
     } finally {
-      setAnchorBusy(false);
+      setAnchorSubmitting(false);
     }
   }
 
+  const orderedWeights = [...weights].sort((a, b) => b.ts - a.ts);
+
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {/* Weight Entry */}
-      <Card className="bg-white">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Record Batch / Sample Weight
-            </CardTitle>
-            <Badge variant="outline" className="text-[10px]">
-              MANUAL ENTRY
-            </Badge>
-          </div>
-          <CardDescription className="text-xs">
-            Weights with the same Sample ID are comparable for weight-remaining % and moisture mass-balance.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form onSubmit={handleWeightSubmit} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="weight-grams">Scale Weight (grams)</Label>
-                <Input
-                  id="weight-grams"
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  placeholder="e.g. 1000"
-                  value={weightGrams}
-                  onChange={(e) => setWeightGrams(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="weight-sample-id">Sample ID</Label>
-                <Input
-                  id="weight-sample-id"
-                  type="text"
-                  placeholder="SAMPLE-1"
-                  value={weightSampleId}
-                  onChange={(e) => setWeightSampleId(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side={isMobile ? "bottom" : "right"}
+        className={isMobile ? "max-h-[88vh] overflow-y-auto rounded-t-2xl" : "w-full overflow-y-auto sm:max-w-md"}
+      >
+        <SheetHeader>
+          <SheetTitle>Log batch measurements</SheetTitle>
+          <SheetDescription>
+            Record scale weights or handheld moisture meter anchors for{" "}
+            <span className="font-mono font-medium text-foreground">{batchId}</span>.
+          </SheetDescription>
+        </SheetHeader>
 
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={demoInput}
-                onChange={(e) => setDemoInput(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300"
-              />
-              <span>Mark as DEMO INPUT (for bench demonstration)</span>
-            </label>
-
-            {weightError && (
-              <p className="text-xs font-medium text-red-600">{weightError}</p>
-            )}
-
-            <Button type="submit" disabled={weightBusy} className="w-full sm:w-auto">
-              {weightBusy ? "Saving…" : "Record Weight"}
-            </Button>
-          </form>
-
-          {weights.length > 0 && (
-            <div className="space-y-1.5 border-t pt-3">
-              <p className="text-xs font-medium text-slate-600">Recent Weights</p>
-              <div className="space-y-1 max-h-32 overflow-y-auto text-xs">
-                {[...weights].reverse().map((w, idx) => (
-                  <div
-                    key={`${w.ts}-${idx}`}
-                    className="flex items-center justify-between rounded bg-slate-50 px-2.5 py-1.5"
-                  >
-                    <span className="font-mono font-medium text-slate-900">
-                      {w.grams.toFixed(1)} g{" "}
-                      <span className="text-slate-500 font-normal">
-                        ({w.sampleId ?? "SAMPLE-1"})
-                      </span>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {w.demoInput && (
-                        <Badge variant="outline" className="text-[10px] border-amber-300 bg-amber-50 text-amber-800">
-                          DEMO INPUT
-                        </Badge>
-                      )}
-                      <span className="text-slate-500">
-                        {new Date(w.ts).toLocaleTimeString()}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+        <div className="mt-4 space-y-4 px-4 pb-6">
+          {submitError && (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" />
+              <AlertDescription>{submitError}</AlertDescription>
+            </Alert>
           )}
-        </CardContent>
-      </Card>
 
-      {/* Handheld Moisture-Meter Anchor */}
-      <Card className="bg-white">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Handheld Moisture-Meter Anchor
-            </CardTitle>
-            <Badge variant="outline" className="text-[10px]">
-              MEASURED METER
-            </Badge>
-          </div>
-          <CardDescription className="text-xs">
-            Enter moisture as a percentage (0–99%); converted to a 0–1 fraction at submission.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleAnchorSubmit} className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="anchor-grams">Sample Weight (grams)</Label>
-                <Input
-                  id="anchor-grams"
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  placeholder="e.g. 500"
-                  value={anchorGrams}
-                  onChange={(e) => setAnchorGrams(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="anchor-percent">Meter Moisture (%)</Label>
-                <Input
-                  id="anchor-percent"
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="99.9"
-                  placeholder="e.g. 42.5"
-                  value={anchorPercent}
-                  onChange={(e) => setAnchorPercent(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
+          <Tabs defaultValue={defaultTab} key={`${open}-${defaultTab}`}>
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="weight">
+                <Scale className="size-3.5" />
+                Weight
+              </TabsTrigger>
+              <TabsTrigger value="anchor">
+                <Droplet className="size-3.5" />
+                Moisture anchor
+              </TabsTrigger>
+            </TabsList>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="anchor-sample-id">Sample ID</Label>
-                <Input
-                  id="anchor-sample-id"
-                  type="text"
-                  placeholder="SAMPLE-1"
-                  value={anchorSampleId}
-                  onChange={(e) => setAnchorSampleId(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="anchor-meter">Meter Label (optional)</Label>
-                <Input
-                  id="anchor-meter"
-                  type="text"
-                  placeholder="e.g. Pin meter #2"
-                  value={meterLabel}
-                  onChange={(e) => setMeterLabel(e.target.value)}
-                />
-              </div>
-            </div>
+            <TabsContent value="weight" className="mt-4 space-y-6">
+              <form onSubmit={handleWeightSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="sheet-weight-grams">Measured weight</Label>
+                  <InputGroup>
+                    <InputGroupInput
+                      id="sheet-weight-grams"
+                      type="number"
+                      step="0.1"
+                      min="0.1"
+                      value={weightGrams}
+                      onChange={(e) => {
+                        setWeightGrams(e.target.value);
+                        setWeightFieldError(null);
+                      }}
+                      placeholder="e.g. 850.0"
+                      aria-invalid={Boolean(weightFieldError)}
+                      className="h-10 md:h-9"
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupText>g</InputGroupText>
+                    </InputGroupAddon>
+                  </InputGroup>
+                  {weightFieldError && (
+                    <p className="text-xs text-status-danger-foreground">
+                      {weightFieldError}
+                    </p>
+                  )}
+                </div>
 
-            {anchorError && (
-              <p className="text-xs font-medium text-red-600">{anchorError}</p>
-            )}
+                <div className="space-y-1.5">
+                  <Label htmlFor="sheet-weight-sample">Sample ID</Label>
+                  <InputGroup>
+                    <InputGroupInput
+                      id="sheet-weight-sample"
+                      value={sampleId}
+                      onChange={(e) => setSampleId(e.target.value)}
+                      placeholder="SAMPLE-1"
+                      className="h-10 font-mono md:h-9"
+                    />
+                  </InputGroup>
+                </div>
 
-            <Button type="submit" variant="secondary" disabled={anchorBusy} className="w-full sm:w-auto">
-              {anchorBusy ? "Saving…" : "Set Moisture Anchor"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+                <div className="flex items-center gap-2.5">
+                  <Checkbox
+                    id="sheet-demo-weight"
+                    checked={isDemoWeight || isSim}
+                    disabled={isSim}
+                    onCheckedChange={(checked) =>
+                      setIsDemoWeight(Boolean(checked))
+                    }
+                  />
+                  <Label
+                    htmlFor="sheet-demo-weight"
+                    className="text-sm font-normal text-muted-foreground"
+                  >
+                    Mark as demo input
+                  </Label>
+                </div>
+
+                <Button
+                  type="submit"
+                  className="h-10 w-full md:h-9"
+                  disabled={weightSubmitting}
+                >
+                  {weightSubmitting ? "Saving..." : "Save weight"}
+                </Button>
+              </form>
+
+              <div className="space-y-2 border-t pt-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-medium">Recent weights</h3>
+                  <Badge variant="neutral" className="tabular-nums">
+                    {orderedWeights.length}
+                  </Badge>
+                </div>
+
+                {orderedWeights.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No weights logged for this batch yet.
+                  </p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Sample</TableHead>
+                        <TableHead className="text-right">Mass</TableHead>
+                        <TableHead className="text-right">Time</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {orderedWeights.slice(0, 8).map((w) => (
+                        <TableRow key={`${w.ts}-${w.grams}`}>
+                          <TableCell className="font-mono text-xs">
+                            {"sampleId" in w && typeof w.sampleId === "string"
+                              ? w.sampleId
+                              : "SAMPLE-1"}
+                          </TableCell>
+                          <TableCell className="text-right font-medium tabular-nums">
+                            {w.grams.toFixed(1)} g
+                          </TableCell>
+                          <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                            {new Date(w.ts).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="anchor" className="mt-4">
+              <form onSubmit={handleAnchorSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="sheet-anchor-grams">Sample weight</Label>
+                  <InputGroup>
+                    <InputGroupInput
+                      id="sheet-anchor-grams"
+                      type="number"
+                      step="0.1"
+                      min="0.1"
+                      value={anchorGrams}
+                      onChange={(e) => {
+                        setAnchorGrams(e.target.value);
+                        setAnchorFieldError(null);
+                      }}
+                      placeholder={
+                        weights.length > 0
+                          ? `Latest: ${weights[weights.length - 1].grams.toFixed(1)}`
+                          : "e.g. 500.0"
+                      }
+                      className="h-10 md:h-9"
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupText>g</InputGroupText>
+                    </InputGroupAddon>
+                  </InputGroup>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="sheet-anchor-pct">Meter moisture</Label>
+                  <InputGroup>
+                    <InputGroupInput
+                      id="sheet-anchor-pct"
+                      type="number"
+                      step="0.1"
+                      min="1"
+                      max="95"
+                      value={anchorPct}
+                      onChange={(e) => {
+                        setAnchorPct(e.target.value);
+                        setAnchorFieldError(null);
+                      }}
+                      placeholder="e.g. 24.5"
+                      aria-invalid={Boolean(anchorFieldError)}
+                      className="h-10 md:h-9"
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupText>%</InputGroupText>
+                    </InputGroupAddon>
+                  </InputGroup>
+                  {anchorFieldError ? (
+                    <p className="text-xs text-status-danger-foreground">
+                      {anchorFieldError}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Entered as a percentage (1–95%) and converted to a fraction on save.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="sheet-anchor-sample">Sample ID</Label>
+                  <InputGroup>
+                    <InputGroupInput
+                      id="sheet-anchor-sample"
+                      value={anchorSampleId}
+                      onChange={(e) => setAnchorSampleId(e.target.value)}
+                      placeholder="SAMPLE-1"
+                      className="h-10 font-mono md:h-9"
+                    />
+                  </InputGroup>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="sheet-meter-label">Meter label / method</Label>
+                  <InputGroup>
+                    <InputGroupInput
+                      id="sheet-meter-label"
+                      value={meterLabel}
+                      onChange={(e) => setMeterLabel(e.target.value)}
+                      placeholder="Handheld Meter"
+                      className="h-10 md:h-9"
+                    />
+                  </InputGroup>
+                </div>
+
+                <Button
+                  type="submit"
+                  className="h-10 w-full md:h-9"
+                  disabled={anchorSubmitting}
+                >
+                  {anchorSubmitting ? "Saving..." : "Save moisture anchor"}
+                </Button>
+              </form>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

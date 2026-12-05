@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Cpu, Flame, Layers, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  Briefcase,
+  Calculator,
+  ClipboardList,
+  Cpu,
+  Layers,
+  Settings,
+  ShieldCheck,
+} from "lucide-react";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import {
   Sidebar,
@@ -16,44 +25,73 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  SidebarSeparator,
+  useSidebar,
 } from "@/components/ui/sidebar";
 
-const NAV_ITEMS = [
+const MONITOR_ITEMS = [
   { href: "/dashboard", label: "Overview", icon: Activity },
-  { href: "/batches", label: "Batches", icon: Layers },
   { href: "/devices", label: "Device Health", icon: Cpu },
+];
+
+const RECORD_ITEMS = [
+  { href: "/batches", label: "Batches", icon: Layers },
   { href: "/quality", label: "Quality Evidence", icon: ShieldCheck },
 ];
 
-const BAND_LEGEND = [
-  { label: "Low (<25°C)", dot: "bg-amber-400" },
-  { label: "Main (25–27°C)", dot: "bg-emerald-500" },
-  { label: "Final (27–29°C)", dot: "bg-amber-600" },
-  { label: "Over (>29°C)", dot: "bg-red-500" },
+const BUSINESS_ITEMS = [
+  { href: "/business", label: "Business Overview", icon: Briefcase, exact: true },
+  { href: "/business/batches", label: "Batch Register", icon: ClipboardList, exact: false },
+  { href: "/business/pricing", label: "Pricing", icon: Calculator, exact: true },
+  { href: "/business/settings", label: "Settings", icon: Settings, exact: true },
 ];
 
 export function AppNav() {
   const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
+
+  function isRouteActive(href: string, exact = false) {
+    if (exact) return pathname === href;
+    if (href === "/batches") {
+      return (
+        pathname === "/batches" ||
+        pathname.startsWith("/batches/") ||
+        pathname.startsWith("/card/")
+      );
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
 
   return (
-    <Sidebar collapsible="icon" className="print:hidden">
-      <SidebarHeader className="h-14 justify-center border-b px-3">
+    <Sidebar variant="inset" collapsible="icon" className="print:hidden">
+      <SidebarHeader className="h-14 justify-center px-3">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              aria-label="Alaichi Kiln Monitor"
-              title="Alaichi Kiln Monitor"
-              render={<Link href="/dashboard" />}
+              tooltip="Alaichi Kiln Monitor"
+              render={
+                <Link href="/dashboard" onClick={() => setOpenMobile(false)} />
+              }
             >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
-                <Flame className="size-4" />
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground font-semibold">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3c4.5 3.5 6 7 6 10a6 6 0 1 1-12 0c0-3 1.5-6.5 6-10Z" />
+                  <path d="M12 9v8" />
+                </svg>
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-semibold">Alaichi</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  Kiln Monitor
+                <span className="truncate text-xs text-sidebar-foreground/70">
+                  Kiln monitor
                 </span>
               </div>
             </SidebarMenuButton>
@@ -63,22 +101,34 @@ export function AppNav() {
 
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Monitoring</SidebarGroupLabel>
+          <SidebarGroupLabel>Monitor</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV_ITEMS.map((item) => {
-                const active =
-                  pathname === item.href || pathname.startsWith(`${item.href}/`);
+              {MONITOR_ITEMS.map((item) => {
+                const active = isRouteActive(item.href);
                 const Icon = item.icon;
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
                       isActive={active}
-                      aria-label={item.label}
-                      title={item.label}
-                      render={<Link href={item.href} />}
+                      tooltip={item.label}
+                      className={
+                        active
+                          ? "h-9 border-l-2 border-sidebar-primary bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                          : "h-9 text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                      }
+                      render={
+                        <Link
+                          href={item.href}
+                          onClick={() => setOpenMobile(false)}
+                        />
+                      }
                     >
-                      <Icon className="size-4" />
+                      <Icon
+                        className={
+                          active ? "size-4 text-sidebar-primary" : "size-4"
+                        }
+                      />
                       <span>{item.label}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -88,28 +138,85 @@ export function AppNav() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarSeparator />
-
-        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-          <SidebarGroupLabel>Demo Process Profile</SidebarGroupLabel>
+        <SidebarGroup>
+          <SidebarGroupLabel>Records</SidebarGroupLabel>
           <SidebarGroupContent>
-            <div className="space-y-2 px-2 py-1 text-xs text-muted-foreground">
-              {BAND_LEGEND.map((band) => (
-                <div key={band.label} className="flex items-center gap-2">
-                  <span className={`size-2 rounded-full ${band.dot}`} />
-                  <span>{band.label}</span>
-                </div>
-              ))}
-            </div>
+            <SidebarMenu>
+              {RECORD_ITEMS.map((item) => {
+                const active = isRouteActive(item.href);
+                const Icon = item.icon;
+                return (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      isActive={active}
+                      tooltip={item.label}
+                      className={
+                        active
+                          ? "h-9 border-l-2 border-sidebar-primary bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                          : "h-9 text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                      }
+                      render={
+                        <Link
+                          href={item.href}
+                          onClick={() => setOpenMobile(false)}
+                        />
+                      }
+                    >
+                      <Icon
+                        className={
+                          active ? "size-4 text-sidebar-primary" : "size-4"
+                        }
+                      />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Business</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {BUSINESS_ITEMS.map((item) => {
+                const active = isRouteActive(item.href, item.exact);
+                const Icon = item.icon;
+                return (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      isActive={active}
+                      tooltip={item.label}
+                      className={
+                        active
+                          ? "h-9 border-l-2 border-sidebar-primary bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                          : "h-9 text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                      }
+                      render={
+                        <Link
+                          href={item.href}
+                          onClick={() => setOpenMobile(false)}
+                        />
+                      }
+                    >
+                      <Icon
+                        className={
+                          active ? "size-4 text-sidebar-primary" : "size-4"
+                        }
+                      />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="border-t p-3 space-y-3 group-data-[collapsible=icon]:hidden">
+      <SidebarFooter className="p-2">
         <LogoutButton />
-        <p className="text-[11px] leading-snug text-muted-foreground">
-          Decision-support prototype. Not a certified kiln controller.
-        </p>
       </SidebarFooter>
 
       <SidebarRail />

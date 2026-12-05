@@ -29,10 +29,10 @@ export const DEMO_PROCESS_PROFILE: ProcessProfile = {
   samplingIntervalSeconds: 10,
   maxGapSeconds: 60,
   bands: {
-    lowMaxC: 25,
-    mainMinC: 25,
-    mainMaxC: 27,
-    finishMaxC: 29,
+    lowMaxC: 45,
+    mainMinC: 45,
+    mainMaxC: 55,
+    finishMaxC: 65,
   },
   staleAfterSeconds: 60,
 };

@@ -1,252 +1,531 @@
 "use client";
 
-import { AlertTriangle, Droplets, Scale, Thermometer } from "lucide-react";
+import { useMemo } from "react";
+import {
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Droplet,
+  Info,
+  Scale,
+  Thermometer,
+  Wind,
+} from "lucide-react";
+import { Line, LineChart } from "recharts";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { BandBadge } from "./SourceBadge";
-import type { BatchMetrics, DataSource, SensorReading } from "@/lib/contracts";
+import { BlurFade } from "@/components/ui/blur-fade";
+import { BorderBeam } from "@/components/ui/border-beam";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
+import { NumberTicker } from "@/components/ui/number-ticker";
+import { Progress } from "@/components/ui/progress";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { BandBadge } from "@/components/dashboard/SourceBadge";
+import type { BatchMetrics, SensorReading, TemperatureBand } from "@/lib/contracts";
+import type { ProcessProfile } from "@/lib/contracts/index";
+import { DEMO_PROCESS_PROFILE } from "@/lib/client/mock-adapter";
 import { cn } from "@/lib/utils";
 
 interface SensorCardsProps {
-  source: DataSource;
   latestReading: SensorReading | null;
+  readings?: readonly SensorReading[];
   metrics: BatchMetrics;
-  sensorLocation?: string;
+  profile?: ProcessProfile;
+  sensorLabel?: string;
+  onOpenLogSheet?: (tab: "weight" | "anchor") => void;
 }
 
-function formatPercent(fraction: number | null): string {
-  if (fraction === null) return "Unavailable";
-  return `${(fraction * 100).toFixed(1)}%`;
-}
+const SPARK_CONFIG = {
+  temp: { label: "Temp", color: "var(--chart-line)" },
+} satisfies ChartConfig;
 
-function getTempGaugePosition(tempC: number | null): number {
-  if (tempC === null) return 0;
-  // Gauge spans 0°C to 50°C for DHT11 range
-  const clamped = Math.max(0, Math.min(50, tempC));
-  return (clamped / 50) * 100;
+function BandGauge({
+  tempC,
+  profile,
+}: {
+  tempC: number | null;
+  profile: ProcessProfile;
+}) {
+  const { lowMaxC, mainMaxC, finishMaxC } = profile.bands;
+  const maxScale = finishMaxC + 15; // e.g., 80°C for 65°C finishMaxC
+  const lowPct = (lowMaxC / maxScale) * 100;
+  const mainPct = ((mainMaxC - lowMaxC) / maxScale) * 100;
+  const finalPct = ((finishMaxC - mainMaxC) / maxScale) * 100;
+  const overPct = Math.max(0, 100 - lowPct - mainPct - finalPct);
+
+  const markerPct =
+    tempC !== null && Number.isFinite(tempC)
+      ? Math.max(2, Math.min(98, (tempC / maxScale) * 100))
+      : null;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted flex">
+        <div
+          style={{ width: `${lowPct}%` }}
+          className="h-full bg-chart-low/75"
+          title={`Low <${lowMaxC}°C`}
+        />
+        <div
+          style={{ width: `${mainPct}%` }}
+          className="h-full bg-chart-main"
+          title={`Main ${lowMaxC}–${mainMaxC}°C`}
+        />
+        <div
+          style={{ width: `${finalPct}%` }}
+          className="h-full bg-chart-final"
+          title={`Final ${mainMaxC}–${finishMaxC}°C`}
+        />
+        <div
+          style={{ width: `${overPct}%` }}
+          className="h-full bg-chart-over"
+          title={`Over >${finishMaxC}°C`}
+        />
+        {markerPct !== null && (
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-foreground shadow-sm transition-all"
+            style={{ left: `${markerPct}%` }}
+          />
+        )}
+      </div>
+
+      <div className="relative h-4 text-xs text-muted-foreground tabular-nums">
+        <span className="absolute left-0">0°</span>
+        <span className="absolute -translate-x-1/2" style={{ left: `${lowPct}%` }}>
+          {lowMaxC}°
+        </span>
+        <span
+          className="absolute -translate-x-1/2"
+          style={{ left: `${lowPct + mainPct}%` }}
+        >
+          {mainMaxC}°
+        </span>
+        <span
+          className="absolute -translate-x-1/2"
+          style={{ left: `${lowPct + mainPct + finalPct}%` }}
+        >
+          {finishMaxC}°
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export function SensorCards({
-  source,
   latestReading,
+  readings = [],
   metrics,
-  sensorLocation,
+  profile = DEMO_PROCESS_PROFILE,
+  sensorLabel = "DS18B20 · primary probe",
+  onOpenLogSheet,
 }: SensorCardsProps) {
-  const tempC = latestReading ? latestReading.T : null;
-  const rh = latestReading ? latestReading.RH : null;
-  const dhtT = latestReading ? latestReading.dhtT : null;
-  const isOverTemp = metrics.currentBand === "over";
+  const temp = latestReading?.T ?? null;
+  const rh = latestReading?.RH ?? null;
+  const tDht = latestReading?.dhtT ?? null;
+  const band: TemperatureBand | null = metrics.currentBand;
+  const isOver = band === "over";
+
+  const sparkData = useMemo(() => {
+    if (readings.length === 0) return [];
+    const latestTs = readings[readings.length - 1]?.ts ?? 0;
+    const cutoff = latestTs - 30 * 60 * 1000;
+    const recent = readings.filter((r) => r.ts >= cutoff && Number.isFinite(r.T));
+    const slice = recent.length >= 2 ? recent : readings.slice(-15);
+    return slice.map((r) => ({ ts: r.ts, temp: r.T }));
+  }, [readings]);
+
+  const trendDelta = useMemo(() => {
+    if (readings.length < 2) return null;
+    const last = readings[readings.length - 1];
+    const targetTs = last.ts - 5 * 60 * 1000;
+    let ref = readings[0];
+    for (let i = readings.length - 2; i >= 0; i--) {
+      if (readings[i].ts <= targetTs) {
+        ref = readings[i];
+        break;
+      }
+    }
+    const mins = Math.max(1, (last.ts - ref.ts) / 60_000);
+    const deltaPer5m = ((last.T - ref.T) / mins) * 5;
+    return Number(deltaPer5m.toFixed(1));
+  }, [readings]);
+
+  const hasWeight =
+    metrics.latestWeightGrams !== null &&
+    metrics.initialWeightGrams !== null &&
+    metrics.weightRemainingPercent !== null;
+
+  const moisture = metrics.moistureEstimate;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {/* 1. Primary DHT11 Temperature */}
-      <Card
-        className={cn(
-          "relative overflow-hidden bg-white",
-          isOverTemp && "border-red-400 ring-1 ring-red-400",
-        )}
-      >
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <div>
-            <CardTitle className="text-sm font-medium text-slate-600">
-              DHT11 Temperature
-            </CardTitle>
-            <p className="text-[11px] text-slate-400">
-              {sensorLocation ?? "Primary sensor location"} · {source === "live" ? "LIVE" : "SIM"}
-            </p>
-          </div>
-          <Thermometer className="h-4 w-4 text-slate-400" />
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="text-3xl font-bold tracking-tight text-slate-900">
-              {tempC !== null ? (
-                <>
-                  {tempC.toFixed(1)}
-                  <span className="ml-1 text-lg font-medium text-slate-500">°C</span>
-                </>
-              ) : (
-                <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900">
-                  Unavailable
-                </Badge>
-              )}
-            </div>
-            <BandBadge band={metrics.currentBand} />
-          </div>
-
-          {/* DHT11 bench-demo gauge (0°C to 50°C) */}
-          <div className="space-y-1">
-            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 flex">
-              {/* 0..25°C (50%) */}
-              <div className="h-full bg-amber-300" style={{ width: "50%" }} />
-              {/* 25..27°C (4%) */}
-              <div className="h-full bg-emerald-500" style={{ width: "4%" }} />
-              {/* 27..29°C (4%) */}
-              <div className="h-full bg-amber-500" style={{ width: "4%" }} />
-              {/* 29..50°C (42%) */}
-              <div className="h-full bg-red-500" style={{ width: "42%" }} />
-              {tempC !== null && (
-                <div
-                  className="absolute top-0 bottom-0 w-1 bg-slate-950 shadow"
-                  style={{ left: `calc(${getTempGaugePosition(tempC)}% - 2px)` }}
-                />
-              )}
-            </div>
-            <div className="flex justify-between text-[10px] text-slate-500">
-              <span>0°C</span>
-              <span>25–27°C</span>
-              <span>&gt;29°C</span>
-              <span>50°C</span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* 2. DHT11 Relative Humidity & Secondary DS18B20 Temp */}
-      <Card className="bg-white">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <div>
-            <CardTitle className="text-sm font-medium text-slate-600">
-              DHT11 Air RH
-            </CardTitle>
-            <p className="text-[11px] text-slate-400">Ambient bench sampling</p>
-          </div>
-          <Droplets className="h-4 w-4 text-slate-400" />
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <div className="flex items-baseline justify-between gap-2">
-            <div>
-              {rh !== null ? (
-                <div className="text-3xl font-bold tracking-tight text-slate-900">
-                  {rh.toFixed(1)}
-                  <span className="ml-0.5 text-lg font-medium text-slate-500">%</span>
-                </div>
-              ) : (
-                <Badge
-                  variant="outline"
-                  className="mt-1 border-amber-300 bg-amber-50 text-amber-800"
-                >
-                  Unavailable
-                </Badge>
-              )}
-            </div>
-            <Badge variant="secondary" className="text-[10px]">
-              AIR RH
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-600">
-            DS18B20 (Secondary):{" "}
-            <span className="font-medium">
-              {dhtT !== null ? `${dhtT.toFixed(1)} °C` : "Unavailable"}
-            </span>
-          </p>
-          <p className="text-[11px] text-slate-500">
-            Air RH is diagnostic only; it does not measure cardamom pod moisture.
-          </p>
-        </CardContent>
-      </Card>
-
-      {/* 3. Measured Weight Remaining */}
-      <Card className="bg-white">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardTitle className="text-sm font-medium text-slate-600">
-            Weight Remaining
-          </CardTitle>
-          <Scale className="h-4 w-4 text-slate-400" />
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="text-3xl font-bold tracking-tight text-slate-900">
-              {metrics.weightRemainingPercent !== null ? (
-                <>
-                  {metrics.weightRemainingPercent.toFixed(1)}
-                  <span className="ml-0.5 text-lg font-medium text-slate-500">%</span>
-                </>
-              ) : (
-                <span className="text-lg font-medium text-slate-400">Unavailable</span>
-              )}
-            </div>
-            <Badge variant="secondary" className="text-[10px]">
-              MEASURED SCALE
-            </Badge>
-          </div>
-          <div className="text-xs text-slate-600">
-            {metrics.initialWeightGrams !== null && metrics.latestWeightGrams !== null
-              ? `${metrics.latestWeightGrams.toFixed(1)} g of ${metrics.initialWeightGrams.toFixed(1)} g initial`
-              : "Record comparable initial and current weights."}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* 4. Moisture Estimate (Anchored vs Unanchored Range) */}
-      <Card className="bg-white">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardTitle className="text-sm font-medium text-slate-600">
-            Moisture Status
-          </CardTitle>
-          <AlertTriangle className="h-4 w-4 text-slate-400" />
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {metrics.moistureEstimate.kind === "anchored" ? (
-            <>
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="text-2xl font-bold text-slate-900">
-                  {formatPercent(metrics.moistureEstimate.currentMoistureFraction)}
-                </div>
-                <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100 text-[10px]">
-                  ESTIMATED (ANCHORED)
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-600">
-                Meter anchor:{" "}
-                <span className="font-semibold">
-                  {(metrics.moistureEstimate.anchorMoistureFraction * 100).toFixed(1)}%
-                </span>{" "}
-                (MEASURED) · 11% target:{" "}
-                <span className="font-semibold">
-                  {metrics.moistureEstimate.targetWeightAt11PercentGrams.toFixed(1)} g
-                </span>
-              </p>
-              {metrics.moistureEstimate.currentMoistureFraction === null && (
-                <p className="text-[11px] text-amber-700">
-                  Current weight is missing, mismatched, or below derived dry mass (
-                  {metrics.moistureEstimate.dryMassGrams.toFixed(1)} g).
-                </p>
-              )}
-            </>
-          ) : metrics.moistureEstimate.kind === "estimated_range" ? (
-            <>
-              <Badge
-                variant="outline"
-                className="border-amber-300 bg-amber-50 text-amber-900 text-[10px]"
-              >
-                {metrics.moistureEstimate.label}
-              </Badge>
-              {metrics.moistureEstimate.estimatedMoistureMinFraction !== null &&
-              metrics.moistureEstimate.estimatedMoistureMaxFraction !== null ? (
-                <div className="text-xl font-bold text-slate-900">
-                  {(metrics.moistureEstimate.estimatedMoistureMinFraction * 100).toFixed(0)}–
-                  {(metrics.moistureEstimate.estimatedMoistureMaxFraction * 100).toFixed(0)}%
-                </div>
-              ) : (
-                <div className="text-sm font-medium text-slate-500">
-                  Assumed start: 75–85%
-                </div>
-              )}
-              <p className="text-xs text-slate-600">
-                {metrics.moistureEstimate.targetWeightAt11PercentMinGrams !== null &&
-                metrics.moistureEstimate.targetWeightAt11PercentMaxGrams !== null
-                  ? `11% target: ${metrics.moistureEstimate.targetWeightAt11PercentMinGrams.toFixed(0)}–${metrics.moistureEstimate.targetWeightAt11PercentMaxGrams.toFixed(0)} g`
-                  : "Enter comparable weights or a meter anchor."}
-              </p>
-            </>
-          ) : (
-            <div className="text-xs text-red-700">
-              {metrics.moistureEstimate.reason}
-            </div>
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      {/* 1. Kiln Temperature */}
+      <BlurFade delay={0.03} inView>
+        <Card
+          role={isOver ? "status" : undefined}
+          aria-live={isOver ? "polite" : "polite"}
+          className={cn(
+            "@container relative h-full overflow-hidden rounded-xl border p-4 sm:p-5",
+            isOver && "border-status-danger ring-2 ring-status-danger/30",
           )}
-        </CardContent>
-      </Card>
+        >
+          {isOver && (
+            <BorderBeam
+              size={140}
+              duration={6}
+              colorFrom="#ef4444"
+              colorTo="#f97316"
+            />
+          )}
+          <CardHeader className="flex flex-row items-start justify-between gap-2 p-0 pb-3">
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-medium text-foreground">
+                Kiln temperature
+              </CardTitle>
+              <CardDescription className="hidden text-xs @xs:block">
+                {sensorLabel}
+              </CardDescription>
+            </div>
+            <Thermometer
+              className={cn(
+                "size-4 shrink-0",
+                isOver ? "text-status-danger" : "text-muted-foreground",
+              )}
+            />
+          </CardHeader>
+
+          <CardContent className="space-y-3 p-0">
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-1 tabular-nums">
+                {temp !== null ? (
+                  <>
+                    <span className="text-3xl font-semibold tracking-tight sm:text-4xl">
+                      <NumberTicker value={temp} decimalPlaces={1} />
+                    </span>
+                    <span className="text-sm text-muted-foreground">°C</span>
+                  </>
+                ) : (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <span className="cursor-help text-3xl font-semibold text-muted-foreground sm:text-4xl">
+                          —
+                        </span>
+                      }
+                    />
+                    <TooltipContent>No reading</TooltipContent>
+                  </Tooltip>
+                )}
+              </div>
+
+              {sparkData.length >= 2 && (
+                <div className="hidden h-9 w-20 @xs:block">
+                  <ChartContainer config={SPARK_CONFIG} className="h-9 w-20">
+                    <LineChart data={sparkData}>
+                      <Line
+                        type="monotone"
+                        dataKey="temp"
+                        stroke="var(--color-temp)"
+                        strokeWidth={2}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ChartContainer>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <BandBadge band={band} profile={profile} />
+              {trendDelta !== null && (
+                <Badge variant="outline" className="hidden tabular-nums @xs:inline-flex">
+                  {trendDelta > 0.1 ? (
+                    <ArrowUpRight className="size-3.5 text-status-warn" />
+                  ) : trendDelta < -0.1 ? (
+                    <ArrowDownRight className="size-3.5 text-status-info" />
+                  ) : (
+                    <ArrowRight className="size-3.5 text-muted-foreground" />
+                  )}
+                  {trendDelta > 0 ? `+${trendDelta}` : trendDelta}°C / 5m
+                </Badge>
+              )}
+            </div>
+
+            <div className="hidden @xs:block">
+              <BandGauge tempC={temp} profile={profile} />
+            </div>
+          </CardContent>
+        </Card>
+      </BlurFade>
+
+      {/* 2. Air Humidity */}
+      <BlurFade delay={0.07} inView>
+        <Card className="@container h-full rounded-xl border p-4 sm:p-5">
+          <CardHeader className="flex flex-row items-start justify-between gap-2 p-0 pb-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <CardTitle className="text-sm font-medium text-foreground">
+                  Air humidity
+                </CardTitle>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="hidden text-muted-foreground hover:text-foreground @xs:inline-flex"
+                        aria-label="Air humidity note"
+                      >
+                        <Info className="size-3.5" />
+                      </button>
+                    }
+                  />
+                  <TooltipContent>
+                    Air RH is diagnostic only; it does not measure pod moisture.
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <CardDescription className="hidden text-xs @xs:block">
+                DHT22 · ambient air
+              </CardDescription>
+            </div>
+            <Wind className="size-4 shrink-0 text-muted-foreground" />
+          </CardHeader>
+
+          <CardContent className="space-y-3 p-0">
+            <div className="flex items-baseline gap-1 tabular-nums" aria-live="polite">
+              {rh !== null ? (
+                <>
+                  <span className="text-3xl font-semibold tracking-tight sm:text-4xl">
+                    <NumberTicker value={rh} decimalPlaces={1} />
+                  </span>
+                  <span className="text-sm text-muted-foreground">% RH</span>
+                </>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span className="cursor-help text-3xl font-semibold text-muted-foreground sm:text-4xl">
+                        —
+                      </span>
+                    }
+                  />
+                  <TooltipContent>No reading from DHT22</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
+
+            <div className="hidden space-y-1.5 border-t pt-2.5 text-xs @xs:block">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Secondary temp</span>
+                <span className="font-medium tabular-nums">
+                  {tDht !== null ? `${tDht.toFixed(1)} °C` : "—"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Role</span>
+                <span className="text-muted-foreground">Diagnostic only</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </BlurFade>
+
+      {/* 3. Weight Remaining */}
+      <BlurFade delay={0.11} inView>
+        <Card className="@container h-full rounded-xl border p-4 sm:p-5">
+          <CardHeader className="flex flex-row items-start justify-between gap-2 p-0 pb-3">
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-medium text-foreground">
+                Weight remaining
+              </CardTitle>
+              <CardDescription className="hidden text-xs @xs:block">
+                Scale batch mass
+              </CardDescription>
+            </div>
+            <Scale className="size-4 shrink-0 text-muted-foreground" />
+          </CardHeader>
+
+          <CardContent className="space-y-3 p-0">
+            <div className="flex items-baseline gap-1 tabular-nums" aria-live="polite">
+              {hasWeight ? (
+                <>
+                  <span className="text-3xl font-semibold tracking-tight sm:text-4xl">
+                    <NumberTicker
+                      value={metrics.weightRemainingPercent ?? 0}
+                      decimalPlaces={1}
+                    />
+                  </span>
+                  <span className="text-sm text-muted-foreground">%</span>
+                </>
+              ) : (
+                <span className="text-3xl font-semibold text-muted-foreground sm:text-4xl">
+                  —
+                </span>
+              )}
+            </div>
+
+            {hasWeight ? (
+              <div className="hidden space-y-2 @xs:block">
+                <Progress
+                  value={Math.max(0, Math.min(100, metrics.weightRemainingPercent ?? 0))}
+                  className="h-2"
+                />
+                <div className="flex items-center justify-between text-xs tabular-nums">
+                  <span className="text-muted-foreground">Mass change</span>
+                  <span className="font-medium">
+                    {metrics.initialWeightGrams?.toFixed(1)} g →{" "}
+                    {metrics.latestWeightGrams?.toFixed(1)} g
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="hidden @xs:block">
+                {onOpenLogSheet ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="-ml-2 h-8 text-xs text-primary"
+                    onClick={() => onOpenLogSheet("weight")}
+                  >
+                    Record weight
+                  </Button>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No weight logged yet
+                  </p>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </BlurFade>
+
+      {/* 4. Moisture */}
+      <BlurFade delay={0.15} inView>
+        <Card className="@container h-full rounded-xl border p-4 sm:p-5">
+          <CardHeader className="flex flex-row items-start justify-between gap-2 p-0 pb-3">
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-medium text-foreground">
+                Pod moisture
+              </CardTitle>
+              <CardDescription className="hidden text-xs @xs:block">
+                Target ~11% dry basis
+              </CardDescription>
+            </div>
+            <Droplet className="size-4 shrink-0 text-muted-foreground" />
+          </CardHeader>
+
+          <CardContent className="space-y-3 p-0">
+            {moisture.kind === "anchored" ? (
+              <>
+                <div className="flex items-baseline gap-1 tabular-nums" aria-live="polite">
+                  {moisture.currentMoistureFraction !== null ? (
+                    <>
+                      <span className="text-3xl font-semibold tracking-tight sm:text-4xl">
+                        <NumberTicker
+                          value={moisture.currentMoistureFraction * 100}
+                          decimalPlaces={1}
+                        />
+                      </span>
+                      <span className="text-sm text-muted-foreground">%</span>
+                    </>
+                  ) : (
+                    <span className="text-3xl font-semibold text-muted-foreground sm:text-4xl">
+                      —
+                    </span>
+                  )}
+                </div>
+                <Badge variant="ok" dot>
+                  Meter anchored
+                </Badge>
+                <div className="hidden space-y-1 border-t pt-2.5 text-xs tabular-nums @xs:block">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Anchor</span>
+                    <span className="font-medium">
+                      {(moisture.anchorMoistureFraction * 100).toFixed(1)}% ({moisture.anchorGrams.toFixed(0)} g)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">11% target weight</span>
+                    <span className="font-medium">
+                      {moisture.targetWeightAt11PercentGrams.toFixed(0)} g
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : moisture.kind === "estimated_range" ? (
+              <>
+                <div className="text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
+                  {moisture.estimatedMoistureMinFraction !== null &&
+                  moisture.estimatedMoistureMaxFraction !== null
+                    ? `${(moisture.estimatedMoistureMinFraction * 100).toFixed(0)}–${(moisture.estimatedMoistureMaxFraction * 100).toFixed(0)}`
+                    : "—"}
+                  <span className="ml-1 text-sm font-normal text-muted-foreground">
+                    %
+                  </span>
+                </div>
+                <Badge variant="warn" dot>
+                  Estimated range
+                </Badge>
+                <div className="hidden space-y-1 border-t pt-2.5 text-xs tabular-nums @xs:block">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Assumption</span>
+                    <span className="font-medium">75–85% initial</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">11% target weight</span>
+                    <span className="font-medium">
+                      {moisture.targetWeightAt11PercentMinGrams !== null &&
+                      moisture.targetWeightAt11PercentMaxGrams !== null
+                        ? `${moisture.targetWeightAt11PercentMinGrams.toFixed(0)}–${moisture.targetWeightAt11PercentMaxGrams.toFixed(0)} g`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-3xl font-semibold text-muted-foreground sm:text-4xl">
+                  —
+                </div>
+                <Badge variant="neutral" dot>
+                  Unavailable
+                </Badge>
+                <div className="hidden @xs:block">
+                  {onOpenLogSheet ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="-ml-2 h-8 text-xs text-primary"
+                      onClick={() => onOpenLogSheet("anchor")}
+                    >
+                      Record meter anchor
+                    </Button>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Log weight or meter anchor
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </BlurFade>
     </div>
   );
 }

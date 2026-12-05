@@ -1,133 +1,331 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import { Thermometer } from "lucide-react";
 import {
   Area,
   AreaChart,
   CartesianGrid,
   ReferenceArea,
+  ReferenceDot,
   ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { SensorReading } from "@/lib/contracts";
-import { MAX_READING_GAP_MS, sortReadingsByTime } from "@/lib/physics";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { DataGap, SensorReading } from "@/lib/contracts";
+import type { ProcessProfile } from "@/lib/contracts/index";
+import { DEMO_PROCESS_PROFILE } from "@/lib/client/mock-adapter";
 
-interface ChartPoint {
-  ts: number;
-  timeLabel: string;
-  T: number | null;
-  RH: number | null;
+interface TemperatureChartProps {
+  readings: readonly SensorReading[];
+  gaps: readonly DataGap[];
+  profile?: ProcessProfile;
 }
 
-function formatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], {
+type WindowKey = "1h" | "6h" | "24h" | "all";
+
+const CHART_CONFIG = {
+  T: {
+    label: "Kiln temperature",
+    color: "var(--chart-line)",
+  },
+} satisfies ChartConfig;
+
+function formatHm(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
+    hour12: false,
   });
 }
 
-function buildChartData(readings: readonly SensorReading[]): ChartPoint[] {
-  const ordered = sortReadingsByTime(readings);
-  const points: ChartPoint[] = [];
-
-  for (let i = 0; i < ordered.length; i++) {
-    const r = ordered[i];
-    if (i > 0) {
-      const prev = ordered[i - 1];
-      if (r.ts - prev.ts > MAX_READING_GAP_MS) {
-        // Insert a null point so Recharts breaks the line instead of interpolating across a gap.
-        points.push({
-          ts: prev.ts + 1,
-          timeLabel: formatTime(prev.ts + 1),
-          T: null,
-          RH: null,
-        });
-      }
-    }
-    points.push({
-      ts: r.ts,
-      timeLabel: formatTime(r.ts),
-      T: r.T,
-      RH: r.RH,
-    });
+function downsampleReadings(
+  points: readonly SensorReading[],
+  maxPoints = 300,
+): Array<{ ts: number; T: number }> {
+  if (points.length <= maxPoints) {
+    return points.map((p) => ({ ts: p.ts, T: p.T }));
   }
-
-  return points;
+  const bucketSize = Math.ceil(points.length / maxPoints);
+  const out: Array<{ ts: number; T: number }> = [];
+  for (let i = 0; i < points.length; i += bucketSize) {
+    const slice = points.slice(i, i + bucketSize);
+    const avgT = slice.reduce((acc, item) => acc + item.T, 0) / slice.length;
+    const midTs = slice[Math.floor(slice.length / 2)].ts;
+    out.push({ ts: midTs, T: Number(avgT.toFixed(1)) });
+  }
+  return out;
 }
 
-export function TemperatureChart({ readings }: { readings: readonly SensorReading[] }) {
-  const data = buildChartData(readings);
+export function TemperatureChart({
+  readings,
+  gaps,
+  profile = DEMO_PROCESS_PROFILE,
+}: TemperatureChartProps) {
+  const [windowKey, setWindowKey] = useState<WindowKey>("all");
+  const { lowMaxC, mainMinC, mainMaxC, finishMaxC } = profile.bands;
+
+  const { chartData, visibleGaps, yMax } = useMemo(() => {
+    const ordered = [...readings]
+      .filter((r) => Number.isFinite(r.T))
+      .sort((a, b) => a.ts - b.ts);
+
+    if (ordered.length === 0) {
+      return { chartData: [], visibleGaps: [] as DataGap[], yMax: finishMaxC + 10 };
+    }
+
+    const latestTs = ordered[ordered.length - 1].ts;
+    const windowMs: Record<WindowKey, number | null> = {
+      "1h": 60 * 60 * 1000,
+      "6h": 6 * 60 * 60 * 1000,
+      "24h": 24 * 60 * 60 * 1000,
+      all: null,
+    };
+
+    const cutoff = windowMs[windowKey];
+    const filtered =
+      cutoff !== null ? ordered.filter((r) => r.ts >= latestTs - cutoff) : ordered;
+
+    const minTs = filtered[0]?.ts ?? latestTs;
+    const visGaps = gaps.filter((g) => g.endTs >= minTs && g.startTs <= latestTs);
+
+    let maxT = 0;
+    for (const r of filtered) {
+      if (r.T > maxT) maxT = r.T;
+    }
+
+    return {
+      chartData: downsampleReadings(filtered, 300),
+      visibleGaps: visGaps,
+      yMax: Math.ceil(Math.max(finishMaxC + 10, maxT + 5)),
+    };
+  }, [readings, gaps, windowKey, finishMaxC]);
+
+  const latestPoint = chartData[chartData.length - 1] ?? null;
 
   return (
-    <Card className="bg-white">
-      <CardHeader className="pb-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-base font-semibold text-slate-900">
-              Temperature History (DHT11)
-            </CardTitle>
-            <CardDescription className="text-xs">
-              DHT11 bench-demo bands (50°C max): Low &lt;25°C (amber), Main 25–27°C (green), Final 27–29°C (amber), Over &gt;29°C (red). Gaps &gt;1 min are not interpolated.
-            </CardDescription>
+    <Card className="rounded-xl border p-4 sm:p-5">
+      <CardHeader className="p-0 pb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-base font-semibold">
+                Temperature history
+              </CardTitle>
+              <Badge variant="neutral" className="tabular-nums">
+                {readings.length} readings
+              </Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-muted-foreground">
+                <span className="size-2 rounded-full bg-chart-low" />
+                Low &lt;{lowMaxC}°C
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-muted-foreground">
+                <span className="size-2 rounded-full bg-chart-main" />
+                Main {mainMinC}–{mainMaxC}°C
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-muted-foreground">
+                <span className="size-2 rounded-full bg-chart-final" />
+                Final {mainMaxC}–{finishMaxC}°C
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-muted-foreground">
+                <span className="size-2 rounded-full bg-chart-over" />
+                Over &gt;{finishMaxC}°C
+              </span>
+            </div>
           </div>
-          <span className="text-xs text-slate-500">{readings.length} readings</span>
+
+          <CardAction>
+            <ToggleGroup
+              value={[windowKey]}
+              onValueChange={(vals) => {
+                const next = vals[0] as WindowKey | undefined;
+                if (next) setWindowKey(next);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              <ToggleGroupItem value="1h">1h</ToggleGroupItem>
+              <ToggleGroupItem value="6h">6h</ToggleGroupItem>
+              <ToggleGroupItem value="24h">24h</ToggleGroupItem>
+              <ToggleGroupItem value="all">All</ToggleGroupItem>
+            </ToggleGroup>
+          </CardAction>
         </div>
       </CardHeader>
-      <CardContent>
-        {data.length === 0 ? (
-          <div className="flex h-64 items-center justify-center rounded-lg border border-dashed text-sm text-slate-500">
-            Waiting for DHT11 sensor readings…
-          </div>
+
+      <CardContent className="p-0">
+        {chartData.length === 0 ? (
+          <Empty className="min-h-[240px] border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Thermometer className="size-5" />
+              </EmptyMedia>
+              <EmptyTitle>No readings in this window</EmptyTitle>
+              <EmptyDescription>
+                Start a batch, trigger the simulator, or connect your ESP32-S3 probe to plot kiln temperatures.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis
-                  dataKey="timeLabel"
-                  tick={{ fontSize: 11, fill: "#64748b" }}
-                  minTickGap={28}
-                />
-                <YAxis
-                  domain={[0, 50]}
-                  unit="°C"
-                  tick={{ fontSize: 11, fill: "#64748b" }}
-                  width={44}
-                />
-                <Tooltip
-                  formatter={(value) =>
-                    typeof value === "number" ? [`${value.toFixed(1)} °C`, "DHT11"] : ["Gap", "Status"]
-                  }
-                />
+          <ChartContainer
+            config={CHART_CONFIG}
+            className="min-h-[220px] w-full sm:aspect-[16/7]"
+          >
+            <AreaChart
+              data={chartData}
+              margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+            >
+              <defs>
+                <linearGradient id="alaichiTempFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--color-T)" stopOpacity={0.22} />
+                  <stop offset="95%" stopColor="var(--color-T)" stopOpacity={0.01} />
+                </linearGradient>
+              </defs>
 
-                {/* DHT11 bench-demo bands: Low (<25°C), Main (25–27°C), Final (27–29°C), Over (>29°C) */}
-                <ReferenceArea y1={0} y2={25} fill="#f59e0b" fillOpacity={0.05} />
-                <ReferenceArea y1={25} y2={27} fill="#10b981" fillOpacity={0.14} />
-                <ReferenceArea y1={27} y2={29} fill="#f59e0b" fillOpacity={0.1} />
-                <ReferenceArea y1={29} y2={50} fill="#ef4444" fillOpacity={0.1} />
+              <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.6} />
 
-                <ReferenceLine y={25} stroke="#10b981" strokeDasharray="4 4" />
-                <ReferenceLine y={27} stroke="#f59e0b" strokeDasharray="4 4" />
-                <ReferenceLine y={29} stroke="#ef4444" strokeDasharray="4 4" />
-                <ReferenceLine y={50} stroke="#64748b" strokeDasharray="2 2" />
+              <ReferenceArea
+                y1={0}
+                y2={lowMaxC}
+                fill="var(--chart-low)"
+                fillOpacity={0.08}
+                ifOverflow="extendDomain"
+              />
+              <ReferenceArea
+                y1={mainMinC}
+                y2={mainMaxC}
+                fill="var(--chart-main)"
+                fillOpacity={0.12}
+                ifOverflow="extendDomain"
+              />
+              <ReferenceArea
+                y1={mainMaxC}
+                y2={finishMaxC}
+                fill="var(--chart-final)"
+                fillOpacity={0.09}
+                ifOverflow="extendDomain"
+              />
+              <ReferenceArea
+                y1={finishMaxC}
+                y2={yMax}
+                fill="var(--chart-over)"
+                fillOpacity={0.08}
+                ifOverflow="extendDomain"
+              />
 
-                <Area
-                  type="monotone"
-                  dataKey="T"
-                  stroke="#0f172a"
+              {visibleGaps.map((gap) => (
+                <ReferenceArea
+                  key={`${gap.startTs}-${gap.endTs}`}
+                  x1={gap.startTs}
+                  x2={gap.endTs}
+                  fill="var(--chart-gap)"
+                  fillOpacity={0.2}
+                  label={{
+                    value: "No data",
+                    position: "insideTop",
+                    fontSize: 11,
+                    fill: "var(--muted-foreground)",
+                  }}
+                />
+              ))}
+
+              <ReferenceLine
+                y={mainMinC}
+                stroke="var(--chart-main)"
+                strokeOpacity={0.45}
+                strokeWidth={1}
+              />
+              <ReferenceLine
+                y={mainMaxC}
+                stroke="var(--chart-main)"
+                strokeOpacity={0.45}
+                strokeWidth={1}
+              />
+
+              <XAxis
+                dataKey="ts"
+                type="number"
+                scale="time"
+                domain={["dataMin", "dataMax"]}
+                tickFormatter={(val) => formatHm(Number(val))}
+                tickLine={false}
+                axisLine={false}
+                minTickGap={36}
+                tick={{ fontSize: 12 }}
+              />
+              <YAxis
+                domain={[0, yMax]}
+                width={34}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(val) => `${val}°`}
+                tick={{ fontSize: 12 }}
+              />
+
+              <ChartTooltip
+                content={
+                  <ChartTooltipContent
+                    labelFormatter={(_, payload) => {
+                      const ts = payload?.[0]?.payload?.ts;
+                      return typeof ts === "number"
+                        ? new Date(ts).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            second: "2-digit",
+                          })
+                        : "";
+                    }}
+                    formatter={(value) => [`${Number(value).toFixed(1)} °C`, "Temperature"]}
+                  />
+                }
+              />
+
+              <Area
+                type="monotone"
+                dataKey="T"
+                stroke="var(--color-T)"
+                strokeWidth={2}
+                fill="url(#alaichiTempFill)"
+                isAnimationActive={false}
+              />
+
+              {latestPoint && (
+                <ReferenceDot
+                  x={latestPoint.ts}
+                  y={latestPoint.T}
+                  r={4}
+                  fill="var(--color-T)"
+                  stroke="var(--card)"
                   strokeWidth={2}
-                  fill="#0f172a"
-                  fillOpacity={0.08}
-                  connectNulls={false}
-                  isAnimationActive={false}
                 />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+              )}
+            </AreaChart>
+          </ChartContainer>
         )}
       </CardContent>
     </Card>
