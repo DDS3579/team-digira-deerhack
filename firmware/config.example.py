@@ -1,0 +1,26 @@
+# copy to config.py on the esp32 and put your wifi + key here
+PIN_DHT11 = 4
+PIN_BUZZER = 6
+PIN_LED_GREEN = 7
+PIN_LED_AMBER = 15
+PIN_LED_RED = 16
+
+BUZZER_ACTIVE_HIGH = True
+
+DEVICE_ID = "alaichi-01"
+BATCH_ID = "B-LIVE"
+SAMPLE_INTERVAL_SEC = 10
+
+WIFI_ENABLED = True
+WIFI_SSID = "YOUR_2_4GHZ_WIFI_SSID"
+WIFI_PASSWORD = "YOUR_WIFI_PASSWORD"
+API_URL = "http://192.168.1.100:3000/api/readings"  # laptop LAN IP, not localhost
+DEVICE_API_KEY = "replace-with-local-device-api-key"
+
+WIFI_CONNECT_TIMEOUT_SEC = 15
+HTTP_TIMEOUT_SEC = 5
+
+TEMP_MAIN_MIN = 45.0
+TEMP_MAIN_MAX = 55.0
+TEMP_FINAL_MAX = 65.0
+OVER_TEMP_CONSECUTIVE_LIMIT = 3
