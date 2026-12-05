@@ -1,9 +1,12 @@
+import { getAppUrl } from "@/lib/app-links";
 import { DashLink } from "./Arrow";
 import { Pic } from "./Pic";
 
 const wide = "w-full px-3 sm:px-4 lg:px-5";
 const main = "w-full px-4 sm:px-6 lg:px-12";
-const dash = process.env.NEXT_PUBLIC_DASHBOARD_URL || "http://localhost:3000/dashboard";
+const dash = getAppUrl("/dashboard");
+const loginUrl = getAppUrl("/login");
+const signupUrl = getAppUrl("/signup");
 const navLink = "transition-opacity duration-150 hover:opacity-60";
 
 export function Cta() {
@@ -35,7 +38,15 @@ export function Cta() {
           <p className="max-w-[460px] text-balance text-[clamp(0.95rem,1.1vw,1.2rem)] font-normal leading-relaxed text-white">
             Open the prototype dashboard and try the live or simulated batch.
           </p>
-          <DashLink big />
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <DashLink big href={signupUrl} label="Get Started" />
+            <a
+              href={loginUrl}
+              className="rounded-full border border-white/40 px-5 py-2.5 text-[15px] text-white transition-colors hover:bg-white/10"
+            >
+              Sign in
+            </a>
+          </div>
         </div>
       </div>
 
@@ -66,6 +77,12 @@ export function Cta() {
           <div className="md:col-span-2">
             <p className="text-[13px] text-[#6f6f6a]">Prototype</p>
             <div className="mt-3 flex flex-col gap-3 text-[15px] text-[#161616]">
+              <a href={signupUrl} className={navLink}>
+                Get Started
+              </a>
+              <a href={loginUrl} className={navLink}>
+                Sign in
+              </a>
               <a href={dash} className={navLink}>
                 Dashboard
               </a>

@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { getAppUrl } from "@/lib/app-links";
 import { DashLink } from "./Arrow";
 
 const link = "transition-colors duration-150 hover:text-[#6f6f6a]";
 const divLine = "h-4 w-px bg-[#161616]/15";
-const dash = process.env.NEXT_PUBLIC_DASHBOARD_URL || "http://localhost:3000/dashboard";
+const loginUrl = getAppUrl("/login");
+const signupUrl = getAppUrl("/signup");
 
 export function Navbar() {
   const [m, setM] = useState(false);
@@ -46,7 +48,15 @@ export function Navbar() {
           Alaichi
         </a>
 
-        <DashLink />
+        <div className="flex items-center gap-4">
+          <a
+            href={loginUrl}
+            className="hidden text-[clamp(0.85rem,0.9vw,1rem)] text-[#161616] transition-colors duration-150 hover:text-[#6f6f6a] sm:inline-block"
+          >
+            Sign in
+          </a>
+          <DashLink href={signupUrl} label="Get Started" />
+        </div>
       </div>
 
       {m && (
@@ -60,8 +70,11 @@ export function Navbar() {
           <a href="#limits" onClick={() => setM(false)} className={link}>
             Limits
           </a>
-          <a href={dash} onClick={() => setM(false)} className={link}>
-            Open Dashboard ↗
+          <a href={loginUrl} onClick={() => setM(false)} className={link}>
+            Sign in
+          </a>
+          <a href={signupUrl} onClick={() => setM(false)} className={link}>
+            Get Started ↗
           </a>
         </div>
       )}

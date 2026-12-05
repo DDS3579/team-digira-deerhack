@@ -24,18 +24,28 @@ export function Arrow({ dir, onClick, disabled, label }: ArrowProps) {
   );
 }
 
-const dash = process.env.NEXT_PUBLIC_DASHBOARD_URL || "http://localhost:3000/dashboard";
+import { getAppUrl } from "@/lib/app-links";
 
-export function DashLink({ big }: { big?: boolean }) {
+const dash = getAppUrl("/dashboard");
+
+export function DashLink({
+  big,
+  href = dash,
+  label = "Open Dashboard",
+}: {
+  big?: boolean;
+  href?: string;
+  label?: string;
+}) {
   const pad = big ? "py-2 pl-6 pr-2 text-[15px] sm:text-[16px]" : "py-1.5 pl-5 pr-1.5 text-[clamp(0.85rem,0.9vw,1.05rem)]";
   const box = big ? "h-10 w-10" : "h-9 w-9";
 
   return (
     <a
-      href={dash}
+      href={href}
       className={`inline-flex items-center gap-3 rounded-full bg-white font-normal text-[#161616] transition-colors duration-150 hover:bg-[#efefec] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2e3b14] ${pad}`}
     >
-      <span>Open Dashboard</span>
+      <span>{label}</span>
       <span className={`inline-flex items-center justify-center rounded-[10px] bg-[#111111] text-sm text-white ${box}`}>
         ↗
       </span>
