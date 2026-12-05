@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Flame, Layers } from "lucide-react";
+import { Activity, Cpu, Flame, Layers, ShieldCheck } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -19,8 +19,10 @@ import {
 } from "@/components/ui/sidebar";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: Activity },
+  { href: "/dashboard", label: "Overview", icon: Activity },
   { href: "/batches", label: "Batches", icon: Layers },
+  { href: "/devices", label: "Device Health", icon: Cpu },
+  { href: "/quality", label: "Quality Evidence", icon: ShieldCheck },
 ];
 
 const BAND_LEGEND = [
@@ -86,7 +88,7 @@ export function AppNav() {
         <SidebarSeparator />
 
         <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-          <SidebarGroupLabel>Proposed Bands</SidebarGroupLabel>
+          <SidebarGroupLabel>Demo Process Profile</SidebarGroupLabel>
           <SidebarGroupContent>
             <div className="space-y-2 px-2 py-1 text-xs text-muted-foreground">
               {BAND_LEGEND.map((band) => (

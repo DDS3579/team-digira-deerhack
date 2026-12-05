@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Play, Printer, FileText, RefreshCw } from "lucide-react";
+import { FileText, Play, Plus, Printer, RefreshCw, Search } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -16,13 +16,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SourceBadge } from "@/components/dashboard/SourceBadge";
+import { ProfileStatusBadge, SourceBadge } from "@/components/dashboard/SourceBadge";
 import { createBatch, fetchBatches, triggerSimulation } from "@/lib/client/api";
-import type { BatchSummary } from "@/lib/contracts";
+import type { BatchSummary as LegacyBatchSummary } from "@/lib/contracts";
 
 export default function BatchesPage() {
-  const [batches, setBatches] = useState<BatchSummary[]>([]);
+  const [batches, setBatches] = useState<LegacyBatchSummary[]>([]);
   const [newBatchId, setNewBatchId] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "live" | "sim">("all");
+  const [compareA, setCompareA] = useState<string>("");
+  const [compareB, setCompareB] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -30,48 +34,36 @@ export default function BatchesPage() {
   const load = useCallback(async () => {
     try {
       const data = await fetchBatches();
-      setBatches(data);
+      setBatches(data as unknown as LegacyBatchSummary[]);
       setErrorMsg(null);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to load batches from API.",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Unable to load batches from API.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    async function init() {
-      try {
-        const data = await fetchBatches();
-        if (active) {
-          setBatches(data);
-          setErrorMsg(null);
-        }
-      } catch (err) {
-        if (active) {
-          setErrorMsg(
-            err instanceof Error ? err.message : "Unable to load batches from API.",
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void init();
-    return () => {
-      active = false;
-    };
-  }, []);
+    void load();
+  }, [load]);
+
+  const filteredBatches = useMemo(() => {
+    return batches.filter((b) => {
+      const matchesSearch = b.id.toLowerCase().includes(searchQuery.trim().toLowerCase());
+      const matchesSource = sourceFilter === "all" || b.source === sourceFilter;
+      return matchesSearch && matchesSource;
+    });
+  }, [batches, searchQuery, sourceFilter]);
+
+  const batchA = batches.find((b) => b.id === compareA) ?? null;
+  const batchB = batches.find((b) => b.id === compareB) ?? null;
 
   async function handleCreateLive(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = newBatchId.trim() || `B-LIVE-${Date.now().toString().slice(-4)}`;
     setBusy(true);
     try {
-      await createBatch({ id: trimmed, source: "live" });
+      await createBatch({ id: trimmed, source: "live", startImmediately: true });
       setNewBatchId("");
       await load();
     } catch (err) {
@@ -87,9 +79,7 @@ export default function BatchesPage() {
       await triggerSimulation();
       await load();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to generate simulation batch.",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Failed to generate simulation batch.");
     } finally {
       setBusy(false);
     }
@@ -100,10 +90,10 @@ export default function BatchesPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Drying Batches
+            Batch History &amp; Comparison
           </h1>
           <p className="text-xs text-slate-500">
-            View recorded LIVE and SIMULATION batches, inspect metrics, or print batch cards.
+            Search recorded LIVE and SIMULATION batches, review evidence state, and open printable passports.
           </p>
         </div>
 
@@ -123,10 +113,10 @@ export default function BatchesPage() {
         <CardContent>
           <form onSubmit={handleCreateLive} className="flex flex-col gap-2 sm:flex-row">
             <Input
-              placeholder="Batch ID (e.g. B-LIVE)"
+              placeholder="Batch ID (e.g. B-LIVE-01)"
               value={newBatchId}
               onChange={(e) => setNewBatchId(e.target.value)}
-              className="sm:max-w-xs"
+              className="sm:max-w-xs font-mono"
             />
             <Button type="submit" disabled={busy}>
               <Plus className="mr-1.5 h-4 w-4" />
@@ -138,79 +128,110 @@ export default function BatchesPage() {
 
       {errorMsg && (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950">
-          <AlertTitle>API Unavailable</AlertTitle>
+          <AlertTitle className="text-sm font-semibold">API Notice</AlertTitle>
           <AlertDescription className="text-xs">{errorMsg}</AlertDescription>
         </Alert>
       )}
 
+      {/* Search & Filter */}
       <Card className="bg-white">
-        <CardContent className="p-0">
+        <CardHeader className="pb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <CardTitle className="text-base font-semibold text-slate-900">
+              Recorded Batches ({filteredBatches.length})
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search batch ID…"
+                  className="h-8 pl-8 text-xs w-44"
+                />
+              </div>
+              <div className="flex gap-1">
+                {(["all", "live", "sim"] as const).map((src) => (
+                  <Button
+                    key={src}
+                    size="sm"
+                    variant={sourceFilter === src ? "default" : "outline"}
+                    onClick={() => setSourceFilter(src)}
+                    className="h-8 text-xs uppercase"
+                  >
+                    {src}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
           {loading ? (
-            <div className="flex h-40 items-center justify-center text-sm text-slate-500">
+            <div className="flex h-32 items-center justify-center text-sm text-slate-500">
               <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
               Loading batches…
             </div>
-          ) : batches.length === 0 ? (
-            <div className="flex h-40 items-center justify-center text-sm text-slate-500">
-              No batches recorded yet. Create a LIVE batch or generate a 24-hour simulation.
-            </div>
+          ) : filteredBatches.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4">
+              No batches match your filter. Create a LIVE batch or generate a 24-hour simulation.
+            </p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Batch ID</TableHead>
-                  <TableHead>Source</TableHead>
+                  <TableHead>Source &amp; Profile</TableHead>
                   <TableHead>Started</TableHead>
                   <TableHead>Readings</TableHead>
-                  <TableHead>Latest Temp</TableHead>
-                  <TableHead>Weight Remaining</TableHead>
-                  <TableHead>Anchor</TableHead>
+                  <TableHead>Moisture Evidence</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {batches.map((b) => (
-                  <TableRow key={b.id}>
-                    <TableCell className="font-mono font-medium">{b.id}</TableCell>
+                {filteredBatches.map((batch) => (
+                  <TableRow key={batch.id}>
+                    <TableCell className="font-mono font-semibold text-slate-900">
+                      {batch.id}
+                    </TableCell>
                     <TableCell>
-                      <SourceBadge source={b.source} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SourceBadge source={batch.source} />
+                        <ProfileStatusBadge status="demo_only" />
+                      </div>
                     </TableCell>
                     <TableCell className="text-xs text-slate-600">
-                      {new Date(b.startedAt).toLocaleString()}
+                      {batch.startedAt ? new Date(batch.startedAt).toLocaleString() : "Draft"}
                     </TableCell>
-                    <TableCell>{b.readingCount}</TableCell>
-                    <TableCell>
-                      {b.latestReading ? `${b.latestReading.T.toFixed(1)}°C` : "—"}
-                    </TableCell>
-                    <TableCell>
-                      {b.weightRemainingPercent !== null
-                        ? `${b.weightRemainingPercent.toFixed(1)}%`
-                        : "—"}
+                    <TableCell className="text-xs text-slate-700">
+                      {batch.readingCount ?? 0}
                     </TableCell>
                     <TableCell>
-                      {b.hasAnchor ? (
+                      {batch.hasAnchor ? (
                         <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100 text-[10px]">
-                          Anchored
+                          METER ANCHORED
                         </Badge>
                       ) : (
-                        <span className="text-xs text-slate-400">None</span>
+                        <Badge variant="outline" className="text-[10px] text-amber-800 border-amber-300">
+                          ESTIMATED ONLY
+                        </Badge>
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="flex justify-end gap-2">
                         <Link
-                          href={`/batches/${encodeURIComponent(b.id)}`}
+                          href={`/batches/${encodeURIComponent(batch.id)}`}
                           className={buttonVariants({ variant: "outline", size: "sm" })}
                         >
                           <FileText className="mr-1 h-3.5 w-3.5" />
-                          Details
+                          Workspace
                         </Link>
                         <Link
-                          href={`/card/${encodeURIComponent(b.id)}`}
+                          href={`/card/${encodeURIComponent(batch.id)}`}
                           className={buttonVariants({ variant: "outline", size: "sm" })}
                         >
                           <Printer className="mr-1 h-3.5 w-3.5" />
-                          Card
+                          Passport
                         </Link>
                       </div>
                     </TableCell>
@@ -221,6 +242,102 @@ export default function BatchesPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Two-Batch Comparison (Measured Metrics Only) */}
+      {batches.length >= 2 && (
+        <Card className="bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-semibold text-slate-900">
+              Compare Two Batches (Measured Metrics Only)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Compares recorded readings, weights, and evidence presence without assigning a quality rank or score.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="compare-a" className="text-xs font-medium text-slate-700">
+                  Batch A
+                </label>
+                <select
+                  id="compare-a"
+                  value={compareA}
+                  onChange={(e) => setCompareA(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                >
+                  <option value="">Select first batch…</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.id} ({b.source})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="compare-b" className="text-xs font-medium text-slate-700">
+                  Batch B
+                </label>
+                <select
+                  id="compare-b"
+                  value={compareB}
+                  onChange={(e) => setCompareB(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                >
+                  <option value="">Select second batch…</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.id} ({b.source})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {batchA && batchB && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Metric</TableHead>
+                    <TableHead className="font-mono">{batchA.id}</TableHead>
+                    <TableHead className="font-mono">{batchB.id}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow>
+                    <TableCell className="text-xs font-medium">Data Source</TableCell>
+                    <TableCell><SourceBadge source={batchA.source} /></TableCell>
+                    <TableCell><SourceBadge source={batchB.source} /></TableCell>
+                  </TableRow>
+                  <TableRow>
+                    <TableCell className="text-xs font-medium">Recorded Readings</TableCell>
+                    <TableCell className="text-xs">{batchA.readingCount ?? 0}</TableCell>
+                    <TableCell className="text-xs">{batchB.readingCount ?? 0}</TableCell>
+                  </TableRow>
+                  <TableRow>
+                    <TableCell className="text-xs font-medium">Latest Temp (DS18B20)</TableCell>
+                    <TableCell className="text-xs">
+                      {batchA.latestReading ? `${batchA.latestReading.T.toFixed(1)} °C` : "Unavailable"}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {batchB.latestReading ? `${batchB.latestReading.T.toFixed(1)} °C` : "Unavailable"}
+                    </TableCell>
+                  </TableRow>
+                  <TableRow>
+                    <TableCell className="text-xs font-medium">Moisture Meter Anchor</TableCell>
+                    <TableCell className="text-xs">
+                      {batchA.hasAnchor ? "MEASURED" : "Not recorded"}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {batchB.hasAnchor ? "MEASURED" : "Not recorded"}
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

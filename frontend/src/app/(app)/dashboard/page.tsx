@@ -2,57 +2,94 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { RefreshCw, Printer, FileText, Play } from "lucide-react";
+import { CheckCircle2, FileText, Play, Printer, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { BlurFade } from "@/components/ui/blur-fade";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ActivityTimeline } from "@/components/dashboard/ActivityTimeline";
 import { AlertLogCard } from "@/components/dashboard/AlertLogCard";
 import { BandDurationsCard } from "@/components/dashboard/BandDurationsCard";
 import { BatchInputsCard } from "@/components/dashboard/BatchInputsCard";
+import { CopilotPanel } from "@/components/dashboard/CopilotPanel";
 import { SensorCards } from "@/components/dashboard/SensorCards";
-import { SourceBadge } from "@/components/dashboard/SourceBadge";
+import {
+  BatchStatusBadge,
+  DeviceStateBadge,
+  ProfileStatusBadge,
+  SourceBadge,
+} from "@/components/dashboard/SourceBadge";
 import { TemperatureChart } from "@/components/dashboard/TemperatureChart";
 import {
+  acknowledgeRecommendation,
+  appendBatchEvent,
   createBatch,
   fetchBatchDetail,
   fetchBatches,
+  runCopilot,
   submitAnchor,
   submitWeight,
   triggerSimulation,
+  updateBatch,
 } from "@/lib/client/api";
+import { DEMO_PROCESS_PROFILE } from "@/lib/client/mock-adapter";
 import type {
-  AnchorEntryInput,
-  BatchDetail,
-  BatchSummary,
+  BatchDetail as LegacyBatchDetail,
+  BatchSummary as LegacyBatchSummary,
   DataSource,
-  WeightEntryInput,
+  SensorReading,
 } from "@/lib/contracts";
+import type {
+  AcknowledgeRecommendationInput,
+  BatchEvent,
+  BatchStatus,
+  DeviceHealthStatus,
+  MoistureAnchorInput,
+  Recommendation,
+  WeightRecordInput,
+} from "@/lib/contracts/index";
 import { computeBatchMetrics } from "@/lib/physics";
 import { generateSimulatedBatch } from "@/lib/simulator";
 
 const POLL_INTERVAL_MS = 2000;
 
+function deriveDeviceState(latest: SensorReading | null, nowTs: number): {
+  status: DeviceHealthStatus;
+  ageSeconds: number | null;
+} {
+  if (!latest) return { status: "unknown", ageSeconds: null };
+  const ageSeconds = Math.max(0, (nowTs - latest.ts) / 1000);
+  if (ageSeconds <= 30) return { status: "online", ageSeconds };
+  if (ageSeconds <= DEMO_PROCESS_PROFILE.staleAfterSeconds) {
+    return { status: "delayed", ageSeconds };
+  }
+  return { status: "offline", ageSeconds };
+}
+
 export default function DashboardPage() {
   const [mode, setMode] = useState<DataSource>("live");
-  const [batches, setBatches] = useState<BatchSummary[]>([]);
+  const [batches, setBatches] = useState<LegacyBatchSummary[]>([]);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<BatchDetail | null>(null);
-  const [localSimDetail, setLocalSimDetail] = useState<BatchDetail>(() =>
+  const [detail, setDetail] = useState<LegacyBatchDetail | null>(null);
+  const [localSimDetail, setLocalSimDetail] = useState<LegacyBatchDetail>(() =>
     generateSimulatedBatch(),
   );
-  const [apiOnline, setApiOnline] = useState<boolean>(true);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [events, setEvents] = useState<BatchEvent[]>([]);
+  const [batchStatus, setBatchStatus] = useState<BatchStatus>("active");
+  const [copilotMocked, setCopilotMocked] = useState(false);
+  const [apiOnline, setApiOnline] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [completeWarning, setCompleteWarning] = useState<string | null>(null);
 
   const loadLiveOrApiData = useCallback(async () => {
     try {
       const list = await fetchBatches();
       setApiOnline(true);
       setErrorMsg(null);
-      setBatches(list);
+      setBatches(list as unknown as LegacyBatchSummary[]);
 
       const matching = list.filter((b) => b.source === mode);
       const targetId =
@@ -65,19 +102,22 @@ export default function DashboardPage() {
       }
 
       if (targetId) {
-        const batchDetail = await fetchBatchDetail(targetId);
-        setDetail(batchDetail);
+        const raw = (await fetchBatchDetail(targetId)) as unknown as LegacyBatchDetail & {
+          events?: BatchEvent[];
+          batch: { status?: BatchStatus };
+        };
+        const metrics =
+          raw.metrics ?? computeBatchMetrics(raw.readings, raw.weights, raw.anchor);
+        setDetail({ ...raw, metrics });
+        if (raw.events) setEvents(raw.events);
+        if (raw.batch.status) setBatchStatus(raw.batch.status);
       } else {
         setDetail(null);
       }
       setLastUpdated(Date.now());
     } catch (err) {
       setApiOnline(false);
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Unable to reach the Alaichi API.",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Unable to reach the Alaichi API.");
       setDetail(null);
     } finally {
       setLoading(false);
@@ -85,108 +125,167 @@ export default function DashboardPage() {
   }, [activeBatchId, mode]);
 
   useEffect(() => {
-    const initial = setTimeout(() => {
-      void loadLiveOrApiData();
-    }, 0);
-
-    const timer = setInterval(() => {
-      void loadLiveOrApiData();
-    }, POLL_INTERVAL_MS);
-
+    const initial = setTimeout(() => void loadLiveOrApiData(), 0);
+    const timer = setInterval(() => void loadLiveOrApiData(), POLL_INTERVAL_MS);
     return () => {
       clearTimeout(initial);
       clearInterval(timer);
     };
   }, [loadLiveOrApiData]);
 
+  const activeDetail = mode === "sim" ? detail ?? localSimDetail : detail;
+  const latestReading =
+    activeDetail && activeDetail.readings.length > 0
+      ? activeDetail.readings[activeDetail.readings.length - 1]
+      : null;
+
+  const deviceState = deriveDeviceState(latestReading, Date.now());
+
+  const handleRunCopilot = useCallback(async () => {
+    if (!activeDetail) return;
+    const res = await runCopilot(activeDetail.batch.id, {
+      latestTempC: latestReading ? latestReading.T : null,
+      readingAgeSeconds: deviceState.ageSeconds,
+      hasAnchor: activeDetail.anchor !== null,
+      gapMinutes: activeDetail.metrics.durations.gapMinutes,
+    });
+    setRecommendations(res.data.activeRecommendations);
+    setCopilotMocked(res.mocked);
+  }, [activeDetail, deviceState.ageSeconds, latestReading]);
+
   async function handleCreateLiveBatch() {
     const id = `B-LIVE-${new Date().toISOString().slice(11, 19).replaceAll(":", "")}`;
-    await createBatch({ id, source: "live" });
+    await createBatch({ id, source: "live", startImmediately: true });
     setActiveBatchId(id);
+    setBatchStatus("active");
     await loadLiveOrApiData();
   }
 
   async function handleRunSimulation() {
     if (apiOnline) {
-      const sim = await triggerSimulation();
+      const sim = (await triggerSimulation()) as unknown as LegacyBatchDetail;
+      const metrics = sim.metrics ?? computeBatchMetrics(sim.readings, sim.weights, sim.anchor);
       setActiveBatchId(sim.batch.id);
-      setDetail(sim);
+      setDetail({ ...sim, metrics });
       await loadLiveOrApiData();
     } else {
       setLocalSimDetail(generateSimulatedBatch());
     }
   }
 
-  async function handleAddWeight(input: WeightEntryInput) {
+  async function handleAddWeight(input: WeightRecordInput) {
     if (mode === "sim" && !apiOnline) {
-      const nextWeights = [...localSimDetail.weights, { ...input, ts: Date.now() }];
+      const nextWeights = [
+        ...localSimDetail.weights,
+        { batchId: input.batchId, grams: input.grams, demoInput: input.demoInput, ts: Date.now() },
+      ];
       setLocalSimDetail({
         ...localSimDetail,
         weights: nextWeights,
-        metrics: computeBatchMetrics(
-          localSimDetail.readings,
-          nextWeights,
-          localSimDetail.anchor,
-        ),
+        metrics: computeBatchMetrics(localSimDetail.readings, nextWeights, localSimDetail.anchor),
       });
       return;
     }
-
     await submitWeight(input);
     await loadLiveOrApiData();
   }
 
-  async function handleSetAnchor(input: AnchorEntryInput) {
+  async function handleSetAnchor(input: MoistureAnchorInput) {
     if (mode === "sim" && !apiOnline) {
-      const nextAnchor = { ...input, ts: Date.now() };
+      const nextAnchor = {
+        batchId: input.batchId,
+        grams: input.grams,
+        moisture: input.moistureFraction,
+        ts: Date.now(),
+      };
       setLocalSimDetail({
         ...localSimDetail,
         anchor: nextAnchor,
-        metrics: computeBatchMetrics(
-          localSimDetail.readings,
-          localSimDetail.weights,
-          nextAnchor,
-        ),
+        metrics: computeBatchMetrics(localSimDetail.readings, localSimDetail.weights, nextAnchor),
       });
       return;
     }
-
     await submitAnchor(input);
     await loadLiveOrApiData();
   }
 
-  // Never show simulation data as LIVE. Only use localSimDetail when mode === "sim" and API is offline or has no sim batch yet.
-  const activeDetail =
-    mode === "sim" ? detail ?? localSimDetail : detail;
+  async function handleAcknowledge(recId: string, input: AcknowledgeRecommendationInput) {
+    if (!activeDetail) return;
+    const res = await acknowledgeRecommendation(recId, activeDetail.batch.id, input);
+    setRecommendations((prev) =>
+      prev.map((r) => (r.id === recId ? { ...r, status: res.data.status } : r)),
+    );
+    setEvents((prev) => [
+      ...prev,
+      {
+        id: `ack-${Date.now()}`,
+        batchId: activeDetail.batch.id,
+        type: "alert_acknowledged",
+        ts: Date.now(),
+        actor: input.actor,
+        payload: { recommendationId: recId, note: input.actionNote, status: res.data.status },
+      },
+    ]);
+  }
 
-  const latestReading =
-    activeDetail && activeDetail.readings.length > 0
-      ? activeDetail.readings[activeDetail.readings.length - 1]
-      : null;
+  async function handleAddNote(actor: string, note: string) {
+    if (!activeDetail) return;
+    const res = await appendBatchEvent(activeDetail.batch.id, {
+      type: "operator_note",
+      actor,
+      payload: { note },
+    });
+    setEvents((prev) => [...prev, res.data]);
+  }
+
+  async function handleCompleteBatch() {
+    if (!activeDetail) return;
+    const missing: string[] = [];
+    if (!activeDetail.anchor) missing.push("handheld moisture-meter anchor");
+    if (activeDetail.weights.length === 0) missing.push("batch weight record");
+    if (missing.length > 0 && !completeWarning) {
+      setCompleteWarning(
+        `Missing evidence: ${missing.join(", ")}. Completion is a workflow status, not certification — click Complete Batch again to confirm.`,
+      );
+      return;
+    }
+    setCompleteWarning(null);
+    await updateBatch(activeDetail.batch.id, { status: "completed" });
+    setBatchStatus("completed");
+    await loadLiveOrApiData();
+  }
 
   const filteredBatches = batches.filter((b) => b.source === mode);
 
   return (
     <div className="space-y-6">
-      {/* Top Bar: Mode Switcher, Source Badge, Batch Actions */}
+      {/* Top Bar */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Kiln Dashboard
+              Kiln Overview
             </h1>
             <SourceBadge source={mode} />
             {activeDetail && (
-              <Badge variant="outline" className="font-mono text-xs">
-                {activeDetail.batch.id}
-              </Badge>
+              <>
+                <Badge variant="outline" className="font-mono text-xs">
+                  {activeDetail.batch.id}
+                </Badge>
+                <BatchStatusBadge status={batchStatus} />
+                <ProfileStatusBadge status={DEMO_PROCESS_PROFILE.status} />
+                <DeviceStateBadge
+                  status={mode === "sim" ? "online" : deviceState.status}
+                  ageSeconds={deviceState.ageSeconds}
+                />
+              </>
             )}
           </div>
           <p className="text-xs text-slate-500">
-            Polling every 2 seconds
-            {lastUpdated
-              ? ` · Last sync ${new Date(lastUpdated).toLocaleTimeString()}`
-              : ""}
+            Profile: {DEMO_PROCESS_PROFILE.name} (v{DEMO_PROCESS_PROFILE.version}) ·{" "}
+            {activeDetail ? `${activeDetail.readings.length} valid readings` : "No readings"}
+            {activeDetail && ` · ${activeDetail.metrics.durations.gapMinutes.toFixed(1)} min gaps`}
+            {lastUpdated ? ` · Synced ${new Date(lastUpdated).toLocaleTimeString()}` : ""}
           </p>
         </div>
 
@@ -196,6 +295,7 @@ export default function DashboardPage() {
             onValueChange={(val) => {
               setMode(val as DataSource);
               setActiveBatchId(null);
+              setCompleteWarning(null);
             }}
           >
             <TabsList>
@@ -218,21 +318,34 @@ export default function DashboardPage() {
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 <FileText className="mr-1.5 h-3.5 w-3.5" />
-                Batch Detail
+                Workspace
               </Link>
               <Link
                 href={`/card/${encodeURIComponent(activeDetail.batch.id)}`}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 <Printer className="mr-1.5 h-3.5 w-3.5" />
-                Print Card
+                Passport
               </Link>
+              {batchStatus !== "completed" && (
+                <Button variant="secondary" size="sm" onClick={handleCompleteBatch}>
+                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                  Complete Batch
+                </Button>
+              )}
             </>
           )}
         </div>
       </div>
 
-      {/* Batch selector if multiple batches exist for this mode */}
+      {completeWarning && (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-950">
+          <AlertTitle className="text-sm font-semibold">Missing Evidence Warning</AlertTitle>
+          <AlertDescription className="text-xs">{completeWarning}</AlertDescription>
+        </Alert>
+      )}
+
+      {/* Batch Selector */}
       {filteredBatches.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-600">Select Batch:</span>
@@ -257,8 +370,8 @@ export default function DashboardPage() {
           </AlertTitle>
           <AlertDescription className="text-xs">
             {mode === "live"
-              ? "Cannot display LIVE sensor readings while the API is offline. Switch to SIMULATION to preview the 24-hour demonstration batch, or start the backend API."
-              : "Showing local deterministic 24-hour SIMULATION preview. Simulated values are invented for demonstration and are never mixed into LIVE batches."}
+              ? "Cannot display LIVE sensor readings while the API is offline. Switch to SIMULATION to preview the 24-hour demonstration batch."
+              : "Showing local deterministic 24-hour SIMULATION preview. Simulated values are never mixed into LIVE batches."}
           </AlertDescription>
         </Alert>
       )}
@@ -280,40 +393,47 @@ export default function DashboardPage() {
               Create a LIVE batch (or wait for the ESP32-S3 to POST readings) to start monitoring.
             </span>
             <Button size="sm" onClick={handleCreateLiveBatch}>
-              Create LIVE Batch
+              Start LIVE Batch
             </Button>
           </AlertDescription>
         </Alert>
       )}
 
-      {/* Main Dashboard Content */}
+      {/* Main Content */}
       {activeDetail && (
-        <BlurFade delay={0.05} inView>
-          <div className="space-y-6">
-            <SensorCards
-              source={activeDetail.batch.source}
-              latestReading={latestReading}
-              metrics={activeDetail.metrics}
+        <div className="space-y-6">
+          <SensorCards
+            source={activeDetail.batch.source}
+            latestReading={latestReading}
+            metrics={activeDetail.metrics}
+          />
+
+          <CopilotPanel
+            recommendations={recommendations}
+            onRunCopilot={handleRunCopilot}
+            onAcknowledge={handleAcknowledge}
+            mocked={copilotMocked}
+          />
+
+          <TemperatureChart readings={activeDetail.readings} />
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <BandDurationsCard
+              durations={activeDetail.metrics.durations}
+              gaps={activeDetail.metrics.gaps}
             />
-
-            <TemperatureChart readings={activeDetail.readings} />
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <BandDurationsCard
-                durations={activeDetail.metrics.durations}
-                gaps={activeDetail.metrics.gaps}
-              />
-              <AlertLogCard alerts={activeDetail.metrics.alerts} />
-            </div>
-
-            <BatchInputsCard
-              batchId={activeDetail.batch.id}
-              weights={activeDetail.weights}
-              onAddWeight={handleAddWeight}
-              onSetAnchor={handleSetAnchor}
-            />
+            <AlertLogCard alerts={activeDetail.metrics.alerts} />
           </div>
-        </BlurFade>
+
+          <BatchInputsCard
+            batchId={activeDetail.batch.id}
+            weights={activeDetail.weights}
+            onAddWeight={handleAddWeight}
+            onSetAnchor={handleSetAnchor}
+          />
+
+          <ActivityTimeline events={events} onAddNote={handleAddNote} />
+        </div>
       )}
     </div>
   );
