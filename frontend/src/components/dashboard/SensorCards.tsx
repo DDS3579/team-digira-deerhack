@@ -21,9 +21,9 @@ function formatPercent(fraction: number | null): string {
 
 function getTempGaugePosition(tempC: number | null): number {
   if (tempC === null) return 0;
-  // Gauge spans 0°C to 80°C for DS18B20 curing range
-  const clamped = Math.max(0, Math.min(80, tempC));
-  return (clamped / 80) * 100;
+  // Gauge spans 0°C to 50°C for DHT11 range
+  const clamped = Math.max(0, Math.min(50, tempC));
+  return (clamped / 50) * 100;
 }
 
 export function SensorCards({
@@ -39,7 +39,7 @@ export function SensorCards({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {/* 1. Primary DS18B20 Temperature */}
+      {/* 1. Primary DHT11 Temperature */}
       <Card
         className={cn(
           "relative overflow-hidden bg-white",
@@ -49,10 +49,10 @@ export function SensorCards({
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div>
             <CardTitle className="text-sm font-medium text-slate-600">
-              DS18B20 Temperature
+              DHT11 Temperature
             </CardTitle>
             <p className="text-[11px] text-slate-400">
-              {sensorLocation ?? "Primary probe location"} · {source === "live" ? "LIVE" : "SIM"}
+              {sensorLocation ?? "Primary sensor location"} · {source === "live" ? "LIVE" : "SIM"}
             </p>
           </div>
           <Thermometer className="h-4 w-4 text-slate-400" />
@@ -74,17 +74,17 @@ export function SensorCards({
             <BandBadge band={metrics.currentBand} />
           </div>
 
-          {/* Configured process profile gauge (0°C to 80°C) */}
+          {/* DHT11 bench-demo gauge (0°C to 50°C) */}
           <div className="space-y-1">
             <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 flex">
-              {/* 0..45°C (56.25%) */}
-              <div className="h-full bg-amber-300" style={{ width: "56.25%" }} />
-              {/* 45..55°C (12.5%) */}
-              <div className="h-full bg-emerald-500" style={{ width: "12.5%" }} />
-              {/* 55..65°C (12.5%) */}
-              <div className="h-full bg-amber-500" style={{ width: "12.5%" }} />
-              {/* 65..80°C (18.75%) */}
-              <div className="h-full bg-red-500" style={{ width: "18.75%" }} />
+              {/* 0..25°C (50%) */}
+              <div className="h-full bg-amber-300" style={{ width: "50%" }} />
+              {/* 25..27°C (4%) */}
+              <div className="h-full bg-emerald-500" style={{ width: "4%" }} />
+              {/* 27..29°C (4%) */}
+              <div className="h-full bg-amber-500" style={{ width: "4%" }} />
+              {/* 29..50°C (42%) */}
+              <div className="h-full bg-red-500" style={{ width: "42%" }} />
               {tempC !== null && (
                 <div
                   className="absolute top-0 bottom-0 w-1 bg-slate-950 shadow"
@@ -94,22 +94,22 @@ export function SensorCards({
             </div>
             <div className="flex justify-between text-[10px] text-slate-500">
               <span>0°C</span>
-              <span>45–55°C</span>
-              <span>65°C</span>
-              <span>80°C</span>
+              <span>25–27°C</span>
+              <span>&gt;29°C</span>
+              <span>50°C</span>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* 2. DHT22 Relative Humidity & Secondary Temp */}
+      {/* 2. DHT11 Relative Humidity & Secondary DS18B20 Temp */}
       <Card className="bg-white">
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div>
             <CardTitle className="text-sm font-medium text-slate-600">
-              DHT22 Air RH &amp; Temp
+              DHT11 Air RH
             </CardTitle>
-            <p className="text-[11px] text-slate-400">Cooler sampling point</p>
+            <p className="text-[11px] text-slate-400">Ambient bench sampling</p>
           </div>
           <Droplets className="h-4 w-4 text-slate-400" />
         </CardHeader>
@@ -135,7 +135,7 @@ export function SensorCards({
             </Badge>
           </div>
           <p className="text-xs text-slate-600">
-            Secondary temp:{" "}
+            DS18B20 (Secondary):{" "}
             <span className="font-medium">
               {dhtT !== null ? `${dhtT.toFixed(1)} °C` : "Unavailable"}
             </span>
