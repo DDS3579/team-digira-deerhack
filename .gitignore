@@ -2,3 +2,5 @@
 /docs/*.md
 
 .freebuff/
+
+repomix-output.xml
