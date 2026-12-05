@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, Cpu, Flame, Layers, ShieldCheck } from "lucide-react";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import {
   Sidebar,
   SidebarContent,
@@ -104,7 +105,8 @@ export function AppNav() {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="border-t p-3 group-data-[collapsible=icon]:hidden">
+      <SidebarFooter className="border-t p-3 space-y-3 group-data-[collapsible=icon]:hidden">
+        <LogoutButton />
         <p className="text-[11px] leading-snug text-muted-foreground">
           Decision-support prototype. Not a certified kiln controller.
         </p>
