@@ -25,7 +25,7 @@ export default function PrintableBatchCardPage({
     let active = true;
     async function load() {
       try {
-        const data = await fetchBatchDetail(decodedId);
+        const data = (await fetchBatchDetail(decodedId)) as unknown as BatchDetail;
         if (active) {
           setDetail(data);
           setErrorMsg(null);

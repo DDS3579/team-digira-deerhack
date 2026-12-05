@@ -65,6 +65,7 @@ export default function BatchDetailPage({
   const [completeWarning, setCompleteWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number>(0);
 
   const load = useCallback(async () => {
     try {
@@ -77,6 +78,7 @@ export default function BatchDetailPage({
       setDetail({ ...raw, metrics });
       if (raw.events) setEvents(raw.events);
       if (raw.batch.status) setBatchStatus(raw.batch.status);
+      setLastSyncedAt(Date.now());
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load batch details.");
@@ -86,7 +88,8 @@ export default function BatchDetailPage({
   }, [decodedId]);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   if (loading) {
@@ -117,7 +120,9 @@ export default function BatchDetailPage({
 
   const latestReading =
     detail.readings.length > 0 ? detail.readings[detail.readings.length - 1] : null;
-  const ageSeconds = latestReading ? Math.max(0, (Date.now() - latestReading.ts) / 1000) : null;
+  const ageSeconds = latestReading && lastSyncedAt > 0
+    ? Math.max(0, (lastSyncedAt - latestReading.ts) / 1000)
+    : null;
   const deviceStatus: DeviceHealthStatus =
     ageSeconds === null
       ? "unknown"

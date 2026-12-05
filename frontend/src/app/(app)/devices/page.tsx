@@ -35,7 +35,8 @@ export default function DevicesPage() {
   }, []);
 
   useEffect(() => {
-    void load(deviceId);
+    const timer = setTimeout(() => void load(deviceId), 0);
+    return () => clearTimeout(timer);
   }, [deviceId, load]);
 
   return (
