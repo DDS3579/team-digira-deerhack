@@ -73,10 +73,14 @@ export function SensorCards({ source, latestReading, metrics }: SensorCardsProps
           {/* DHT11 temperature gauge (0°C to 50°C max) */}
           <div className="space-y-1">
             <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 flex">
-              {/* 0..45°C (90% of 50°C) */}
-              <div className="h-full bg-amber-300" style={{ width: "90%" }} />
-              {/* 45..50°C (10% of 50°C) */}
-              <div className="h-full bg-emerald-500" style={{ width: "10%" }} />
+              {/* 0..25°C (50% of 50°C) */}
+              <div className="h-full bg-amber-300" style={{ width: "50%" }} />
+              {/* 25..27°C (4% of 50°C) */}
+              <div className="h-full bg-emerald-500" style={{ width: "4%" }} />
+              {/* 27..29°C (4% of 50°C) */}
+              <div className="h-full bg-amber-500" style={{ width: "4%" }} />
+              {/* 29..50°C (42% of 50°C) */}
+              <div className="h-full bg-red-500" style={{ width: "42%" }} />
               {tempC !== null && (
                 <div
                   className="absolute top-0 bottom-0 w-1 bg-slate-950 shadow"
@@ -86,7 +90,8 @@ export function SensorCards({ source, latestReading, metrics }: SensorCardsProps
             </div>
             <div className="flex justify-between text-[10px] text-slate-500">
               <span>0°C</span>
-              <span>45°C (Main)</span>
+              <span>25–27°C (Main)</span>
+              <span>&gt;29°C (Over)</span>
               <span>50°C Max</span>
             </div>
           </div>
