@@ -128,13 +128,13 @@ export default function DevicesPage() {
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span>DS18B20 (Primary Temp)</span>
+                <span>DHT11 (Primary Temp)</span>
                 <Badge variant="outline">
                   {health.latestReading ? `${health.latestReading.T.toFixed(1)} °C` : "Unavailable"}
                 </Badge>
               </div>
               <div className="flex items-center justify-between">
-                <span>DHT22 (Air RH)</span>
+                <span>DHT11 (Air RH)</span>
                 <Badge variant="outline">
                   {health.latestReading?.RH !== null && health.latestReading?.RH !== undefined
                     ? `${health.latestReading.RH.toFixed(1)}%`
@@ -142,7 +142,7 @@ export default function DevicesPage() {
                 </Badge>
               </div>
               <div className="flex items-center justify-between">
-                <span>DHT22 (Secondary Temp)</span>
+                <span>DS18B20 (Secondary Temp)</span>
                 <Badge variant="outline">
                   {health.latestReading?.dhtT !== null && health.latestReading?.dhtT !== undefined
                     ? `${health.latestReading.dhtT.toFixed(1)} °C`
