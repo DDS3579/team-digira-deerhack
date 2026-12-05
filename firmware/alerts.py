@@ -1,4 +1,16 @@
+"""
+Local alert outputs: three LEDs plus a buzzer.
+
+This runs entirely on the ESP32-S3 and keeps working with Wi-Fi and the laptop
+offline. It is an indicator only; there is no relay, fan, damper, heater or
+fuel actuator anywhere in this prototype.
+
+Band thresholds come from the demo-only config values. They are not a validated
+drying recipe.
+"""
+
 from machine import Pin
+
 import config
 
 
@@ -10,55 +22,65 @@ def buzz(pin, on):
 
 
 def init_outputs():
-    out = {
-        "g": Pin(config.PIN_LED_GREEN, Pin.OUT, value=0),
-        "a": Pin(config.PIN_LED_AMBER, Pin.OUT, value=0),
-        "r": Pin(config.PIN_LED_RED, Pin.OUT, value=0),
-        "b": Pin(config.PIN_BUZZER, Pin.OUT),
+    outputs = {
+        "green": Pin(config.PIN_LED_GREEN, Pin.OUT, value=0),
+        "amber": Pin(config.PIN_LED_AMBER, Pin.OUT, value=0),
+        "red": Pin(config.PIN_LED_RED, Pin.OUT, value=0),
+        "buzzer": Pin(config.PIN_BUZZER, Pin.OUT),
     }
-    buzz(out["b"], False)
-    return out
+    buzz(outputs["buzzer"], False)
+    return outputs
 
 
-def get_band(t):
-    if t is None:
+def get_band(temperature_c):
+    """low < main_min <= main <= main_max < finish <= finish_max < over."""
+    if temperature_c is None:
         return "fault"
-    if t < config.TEMP_MAIN_MIN:
+    if temperature_c < config.TEMP_MAIN_MIN:
         return "low"
-    if t <= config.TEMP_MAIN_MAX:
+    if temperature_c <= config.TEMP_MAIN_MAX:
         return "main"
-    if t <= config.TEMP_FINAL_MAX:
-        return "final"
+    if temperature_c <= config.TEMP_FINISH_MAX:
+        return "finish"
     return "over"
 
 
-def update_alerts(out, t, cnt):
-    band = get_band(t)
+def update_alerts(outputs, temperature_c, over_count):
+    """
+    Update LEDs from the latest valid temperature and return
+    (band, buzzer_on, consecutive_over_count).
+
+    A missing primary temperature shows amber + red and never green, so a
+    sensor fault is not mistaken for a normal reading. The buzzer sounds only
+    after OVER_TEMP_CONSECUTIVE_LIMIT consecutive readings above the finish
+    limit, so one noisy packet cannot trigger a local alarm.
+    """
+    band = get_band(temperature_c)
 
     if band == "main":
-        out["g"].value(1)
-        out["a"].value(0)
-        out["r"].value(0)
-    elif band == "low" or band == "final":
-        out["g"].value(0)
-        out["a"].value(1)
-        out["r"].value(0)
+        outputs["green"].value(1)
+        outputs["amber"].value(0)
+        outputs["red"].value(0)
+    elif band == "low" or band == "finish":
+        outputs["green"].value(0)
+        outputs["amber"].value(1)
+        outputs["red"].value(0)
     elif band == "over":
-        out["g"].value(0)
-        out["a"].value(0)
-        out["r"].value(1)
+        outputs["green"].value(0)
+        outputs["amber"].value(0)
+        outputs["red"].value(1)
     else:
-        # amber + red means sensor fault, don't show green
-        out["g"].value(0)
-        out["a"].value(1)
-        out["r"].value(1)
+        # Fault: amber + red, green off.
+        outputs["green"].value(0)
+        outputs["amber"].value(1)
+        outputs["red"].value(1)
 
     if band == "over":
-        cnt += 1
-        beeping = cnt >= config.OVER_TEMP_CONSECUTIVE_LIMIT
+        over_count += 1
+        buzzer_on = over_count >= config.OVER_TEMP_CONSECUTIVE_LIMIT
     else:
-        cnt = 0
-        beeping = False
+        over_count = 0
+        buzzer_on = False
 
-    buzz(out["b"], beeping)
-    return band, beeping, cnt
+    buzz(outputs["buzzer"], buzzer_on)
+    return band, buzzer_on, over_count
