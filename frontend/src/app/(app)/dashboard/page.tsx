@@ -14,6 +14,7 @@ import { BatchInputsCard } from "@/components/dashboard/BatchInputsCard";
 import { SensorCards } from "@/components/dashboard/SensorCards";
 import { SourceBadge } from "@/components/dashboard/SourceBadge";
 import { TemperatureChart } from "@/components/dashboard/TemperatureChart";
+import { UsbSerialButton } from "@/components/dashboard/UsbSerialButton";
 import {
   createBatch,
   fetchBatchDetail,
@@ -99,11 +100,12 @@ export default function DashboardPage() {
     };
   }, [loadLiveOrApiData]);
 
-  async function handleCreateLiveBatch() {
+  async function handleCreateLiveBatch(): Promise<string> {
     const id = `B-LIVE-${new Date().toISOString().slice(11, 19).replaceAll(":", "")}`;
     await createBatch({ id, source: "live" });
     setActiveBatchId(id);
     await loadLiveOrApiData();
+    return id;
   }
 
   async function handleRunSimulation() {
@@ -203,6 +205,14 @@ export default function DashboardPage() {
               <TabsTrigger value="sim">SIMULATION</TabsTrigger>
             </TabsList>
           </Tabs>
+
+          {mode === "live" && apiOnline && (
+            <UsbSerialButton
+              activeBatchId={activeDetail?.batch.id ?? activeBatchId}
+              onEnsureLiveBatch={handleCreateLiveBatch}
+              onReadingSent={() => void loadLiveOrApiData()}
+            />
+          )}
 
           {mode === "sim" && (
             <Button variant="outline" size="sm" onClick={handleRunSimulation}>
