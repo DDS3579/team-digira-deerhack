@@ -40,7 +40,7 @@ export function evaluateOverProfileRule(ctx: CopilotContext): Recommendation | n
   const evidence: RecommendationEvidence[] = detection.matchingReadings
     .slice(-3)
     .map((r) => ({
-      label: `DS18B20 seq #${r.seq}`,
+      label: `DHT11 seq #${r.seq}`,
       value: `${r.T.toFixed(1)} °C`,
       readingTs: r.ts,
     }));
@@ -71,7 +71,7 @@ export function evaluateBelowProfileRule(ctx: CopilotContext): Recommendation | 
   const evidence: RecommendationEvidence[] = detection.matchingReadings
     .slice(-3)
     .map((r) => ({
-      label: `DS18B20 seq #${r.seq}`,
+      label: `DHT11 seq #${r.seq}`,
       value: `${r.T.toFixed(1)} °C`,
       readingTs: r.ts,
     }));
@@ -101,13 +101,13 @@ export function evaluatePrimarySensorUnavailableRule(
       severity: "critical",
       title: "Primary temperature sensor unavailable",
       observation:
-        "No valid DS18B20 primary temperature readings are available for this batch. DHT22 is not substituted for primary curing temperature.",
+        "No valid DHT11 primary temperature readings are available for this batch.",
       evidence: [
-        { label: "Valid DS18B20 readings", value: "0" },
+        { label: "Valid DHT11 readings", value: "0" },
         { label: "Invalid readings", value: String(invalidSummary.invalidCount) },
       ],
       suggestedOperatorCheck:
-        "Inspect DS18B20 probe wiring, pull-up resistor, and power before relying on process monitoring.",
+        "Inspect DHT11 wiring, pull-up resistor, and power before relying on process monitoring.",
       confidence: "high",
     });
   }
@@ -118,12 +118,12 @@ export function evaluatePrimarySensorUnavailableRule(
       ruleId: "PRIMARY_SENSOR_UNAVAILABLE",
       severity: "warning",
       title: "Latest primary temperature reading invalid",
-      observation: `Latest packet (seq #${latestRaw.seq}) had an invalid DS18B20 reading. Process interpretation is limited until a valid reading arrives.`,
+      observation: `Latest packet (seq #${latestRaw.seq}) had an invalid DHT11 reading. Process interpretation is limited until a valid reading arrives.`,
       evidence: [
         { label: "Invalid readings", value: String(invalidSummary.invalidCount), readingTs: latestRaw.ts },
       ],
       suggestedOperatorCheck:
-        "Pause process interpretation and inspect the DS18B20 probe connection.",
+        "Pause process interpretation and inspect the DHT11 sensor connection.",
       confidence: "high",
     });
   }
@@ -149,7 +149,7 @@ export function evaluateTelemetryStaleRule(ctx: CopilotContext): Recommendation 
     ruleId: "TELEMETRY_STALE",
     severity: "warning",
     title: "Device telemetry is stale",
-    observation: `Last accepted DS18B20 reading was ${Math.round(stale.ageSeconds)}s ago, exceeding the ${ctx.profile.staleAfterSeconds}s freshness threshold.`,
+    observation: `Last accepted DHT11 reading was ${Math.round(stale.ageSeconds)}s ago, exceeding the ${ctx.profile.staleAfterSeconds}s freshness threshold.`,
     evidence: [
       {
         label: "Last valid reading age",

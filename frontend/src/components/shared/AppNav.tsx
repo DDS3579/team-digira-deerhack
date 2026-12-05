@@ -26,10 +26,10 @@ const NAV_ITEMS = [
 ];
 
 const BAND_LEGEND = [
-  { label: "Low (<45°C)", dot: "bg-amber-400" },
-  { label: "Main (45–55°C)", dot: "bg-emerald-500" },
-  { label: "Final (55–65°C)", dot: "bg-amber-600" },
-  { label: "Over (>65°C)", dot: "bg-red-500" },
+  { label: "Low (<25°C)", dot: "bg-amber-400" },
+  { label: "Main (25–27°C)", dot: "bg-emerald-500" },
+  { label: "Final (27–29°C)", dot: "bg-amber-600" },
+  { label: "Over (>29°C)", dot: "bg-red-500" },
 ];
 
 export function AppNav() {
