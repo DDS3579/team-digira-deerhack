@@ -34,7 +34,8 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const PUBLIC_ROUTES = new Set(["/login", "/signup"]);
+const PUBLIC_ROUTES = new Set(["/", "/login", "/signup"]);
+const AUTH_ONLY_ROUTES = new Set(["/login", "/signup"]);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SafeAuthUser | null>(null);
@@ -111,24 +112,29 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const isPublicAuthPage = PUBLIC_ROUTES.has(pathname);
+  const isPublicRoute = PUBLIC_ROUTES.has(pathname);
+  const isAuthOnlyPage = AUTH_ONLY_ROUTES.has(pathname);
 
   useEffect(() => {
     if (isLoading) return;
 
-    if (!isAuthenticated && !isPublicAuthPage) {
+    if (!isAuthenticated && !isPublicRoute) {
       const safeNext = sanitizeNextPath(pathname, DEFAULT_APP_HOME);
       router.replace(`/login?next=${encodeURIComponent(safeNext)}`);
       return;
     }
 
-    if (isAuthenticated && isPublicAuthPage) {
+    if (isAuthenticated && isAuthOnlyPage) {
       const params =
         typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
       const target = sanitizeNextPath(params?.get("next"), DEFAULT_APP_HOME);
       router.replace(target);
     }
-  }, [isAuthenticated, isLoading, isPublicAuthPage, pathname, router]);
+  }, [isAuthenticated, isLoading, isPublicRoute, isAuthOnlyPage, pathname, router]);
+
+  if (pathname === "/") {
+    return <>{children}</>;
+  }
 
   if (isLoading) {
     return (
@@ -139,7 +145,7 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!isAuthenticated && !isPublicAuthPage) {
+  if (!isAuthenticated && !isPublicRoute) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted/30 text-sm text-slate-600">
         Redirecting to sign in…
@@ -147,7 +153,7 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (isAuthenticated && isPublicAuthPage) {
+  if (isAuthenticated && isAuthOnlyPage) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted/30 text-sm text-slate-600">
         Redirecting to workspace…
